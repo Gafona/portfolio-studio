@@ -295,7 +295,7 @@ export function AppearanceEditor({
             Concept &amp; Bảng màu
           </h3>
           <p className="text-xs text-zinc-500">
-            Chọn phong cách bầu trời mây hoặc giao diện tối giản.
+            Chọn phong cách rừng xanh, bầu trời mây hoặc giao diện tối giản.
           </p>
         </div>
 
@@ -315,6 +315,12 @@ export function AppearanceEditor({
                       stylePreset: key,
                       mode: preset.defaultMode,
                       skyBackdrop: preset.defaultSkyBackdrop,
+                      accentColor:
+                        key === 'forest'
+                          ? '#15803D'
+                          : prev.appearance.stylePreset === 'forest'
+                            ? '#1558C0'
+                            : prev.appearance.accentColor,
                     },
                   }))
                 }
@@ -341,6 +347,12 @@ export function AppearanceEditor({
             );
           })}
         </div>
+
+        {appearance.stylePreset === 'forest' && (
+          <p className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-[11px] leading-relaxed text-emerald-900">
+            Ban ngày hiển thị ảnh rừng xanh nắng sáng từ Pinterest; khi bật Ban đêm tự chuyển sang rừng đêm đom đóm. Bạn vẫn có thể thay bằng ảnh riêng ở mục bên dưới.
+          </p>
+        )}
 
         {isSkyPreset && (
           <div className="space-y-1.5 pt-1">

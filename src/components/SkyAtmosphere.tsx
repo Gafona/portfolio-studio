@@ -42,6 +42,7 @@ export function SkyAtmosphere({
 
   const imageUrl = resolveAssetUrl(asset.imagePath);
   const isDarkMode = mode === 'dark';
+  const isForest = appearance.stylePreset === 'forest';
 
   // Full-page custom wallpaper mode
   if (asset.isCustom && asset.fullPage && variant === 'full') {
@@ -141,10 +142,28 @@ export function SkyAtmosphere({
           <div
             className="absolute inset-0"
             style={{
-              background:
-                'linear-gradient(180deg, rgba(6, 15, 34, 0.50) 0%, rgba(8, 22, 48, 0.36) 52%, transparent 100%)',
+              background: isForest
+                ? 'linear-gradient(180deg, rgba(5, 21, 14, 0.44) 0%, rgba(7, 32, 21, 0.34) 54%, transparent 100%)'
+                : 'linear-gradient(180deg, rgba(6, 15, 34, 0.50) 0%, rgba(8, 22, 48, 0.36) 52%, transparent 100%)',
             }}
           />
+        ) : isForest ? (
+          <>
+            <div
+              className="absolute inset-0"
+              style={{
+                background:
+                  'linear-gradient(180deg, rgba(232, 252, 239, 0.42) 0%, rgba(238, 253, 243, 0.74) 44%, rgba(242, 251, 245, 0.95) 82%, #F2FBF5 100%)',
+              }}
+            />
+            <div
+              className="absolute inset-0"
+              style={{
+                background:
+                  'radial-gradient(ellipse at 28% 38%, rgba(246, 254, 249, 0.68), transparent 64%)',
+              }}
+            />
+          </>
         ) : (
           <>
             <div
@@ -170,74 +189,121 @@ export function SkyAtmosphere({
         <div
           className="absolute inset-x-0 top-0 h-[520px]"
           style={{
-            background: isDarkMode
-              ? 'radial-gradient(circle at 82% 8%, rgba(191, 219, 254, 0.18), transparent 45%)'
-              : 'radial-gradient(circle at 86% 6%, rgba(255, 248, 220, 0.46), transparent 46%)',
+            background: isForest
+              ? isDarkMode
+                ? 'radial-gradient(circle at 78% 12%, rgba(254, 240, 138, 0.14), transparent 46%)'
+                : 'radial-gradient(circle at 82% 8%, rgba(254, 243, 199, 0.48), transparent 48%)'
+              : isDarkMode
+                ? 'radial-gradient(circle at 82% 8%, rgba(191, 219, 254, 0.18), transparent 45%)'
+                : 'radial-gradient(circle at 86% 6%, rgba(255, 248, 220, 0.46), transparent 46%)',
           }}
         />
       )}
 
-      {/* Delicate Micro-Starfield + Shooting Star in Built-in Night Mode */}
+      {/* Delicate Starfield (Sky Dark) or Firefly Glow (Forest Dark) */}
       {!asset.isCustom && isDarkMode && (
-        <>
-          <div
-            className="starfield-layer absolute inset-0 opacity-75"
-            style={{
-              WebkitMaskImage:
-                'linear-gradient(to bottom, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.5) 55%, transparent 92%)',
-              maskImage:
-                'linear-gradient(to bottom, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.5) 55%, transparent 92%)',
-            }}
-          />
-          {variant === 'full' && (
+        isForest ? (
+          variant === 'full' && (
             <svg
               viewBox="0 0 1200 420"
-              className="absolute inset-x-0 top-8 h-[360px] w-full opacity-70"
+              className="absolute inset-x-0 top-8 h-[360px] w-full opacity-80"
             >
-              <circle cx="160" cy="72" r="1.8" fill="#E0F2FE" className="animate-twinkle" />
+              <circle cx="190" cy="110" r="2.8" fill="#FEF08A" className="animate-twinkle" />
               <circle
-                cx="390"
-                cy="48"
-                r="1.5"
-                fill="#FFFFFF"
+                cx="420"
+                cy="74"
+                r="2.2"
+                fill="#86EFAC"
                 className="animate-twinkle"
-                style={{ animationDelay: '1.1s' }}
+                style={{ animationDelay: '0.9s' }}
               />
               <circle
-                cx="810"
-                cy="66"
-                r="1.9"
-                fill="#BAE6FD"
+                cx="740"
+                cy="128"
+                r="3.2"
+                fill="#FDE047"
                 className="animate-twinkle"
-                style={{ animationDelay: '2.2s' }}
+                style={{ animationDelay: '1.7s' }}
               />
-              <g className="animate-shooting-star" transform="translate(960, 56)">
-                <line
-                  x1="0"
-                  y1="0"
-                  x2="58"
-                  y2="-26"
-                  stroke="url(#shootGrad)"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                />
-                <circle cx="0" cy="0" r="2" fill="#FFFFFF" />
-              </g>
-              <defs>
-                <linearGradient id="shootGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                  <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.9" />
-                  <stop offset="100%" stopColor="#93C5FD" stopOpacity="0" />
-                </linearGradient>
-              </defs>
+              <circle
+                cx="980"
+                cy="88"
+                r="2.6"
+                fill="#FEF08A"
+                className="animate-twinkle"
+                style={{ animationDelay: '2.5s' }}
+              />
+              <circle
+                cx="610"
+                cy="210"
+                r="2.2"
+                fill="#BBF7D0"
+                className="animate-twinkle"
+                style={{ animationDelay: '1.3s' }}
+              />
             </svg>
-          )}
-        </>
+          )
+        ) : (
+          <>
+            <div
+              className="starfield-layer absolute inset-0 opacity-75"
+              style={{
+                WebkitMaskImage:
+                  'linear-gradient(to bottom, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.5) 55%, transparent 92%)',
+                maskImage:
+                  'linear-gradient(to bottom, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.5) 55%, transparent 92%)',
+              }}
+            />
+            {variant === 'full' && (
+              <svg
+                viewBox="0 0 1200 420"
+                className="absolute inset-x-0 top-8 h-[360px] w-full opacity-70"
+              >
+                <circle cx="160" cy="72" r="1.8" fill="#E0F2FE" className="animate-twinkle" />
+                <circle
+                  cx="390"
+                  cy="48"
+                  r="1.5"
+                  fill="#FFFFFF"
+                  className="animate-twinkle"
+                  style={{ animationDelay: '1.1s' }}
+                />
+                <circle
+                  cx="810"
+                  cy="66"
+                  r="1.9"
+                  fill="#BAE6FD"
+                  className="animate-twinkle"
+                  style={{ animationDelay: '2.2s' }}
+                />
+                <g className="animate-shooting-star" transform="translate(960, 56)">
+                  <line
+                    x1="0"
+                    y1="0"
+                    x2="58"
+                    y2="-26"
+                    stroke="url(#shootGrad)"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                  />
+                  <circle cx="0" cy="0" r="2" fill="#FFFFFF" />
+                </g>
+                <defs>
+                  <linearGradient id="shootGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.9" />
+                    <stop offset="100%" stopColor="#93C5FD" stopOpacity="0" />
+                  </linearGradient>
+                </defs>
+              </svg>
+            )}
+          </>
+        )
       )}
 
-      {/* Quiet Sunbeam & Drifting SVG Cloud Veils Bridging Built-in Sky into Content */}
+      {/* Quiet Sky Clouds or Forest Leaves & Mist Bridging Backdrop into Content */}
       {!asset.isCustom && variant === 'full' && (
         <>
-          {!isDarkMode && (
+          {!isDarkMode && !isForest && (
             <svg
               viewBox="0 0 1200 320"
               className="animate-plane-glide absolute right-8 top-24 hidden h-16 w-32 opacity-40 lg:block"
@@ -247,7 +313,27 @@ export function SkyAtmosphere({
             </svg>
           )}
 
-          {/* Layer 1: Gentle animated feathered vector cloud */}
+          {!isDarkMode && isForest && (
+            <svg
+              viewBox="0 0 220 120"
+              className="animate-leaf-drift absolute right-10 top-24 hidden h-16 w-28 opacity-55 lg:block"
+            >
+              <path
+                d="M72 48 C78 24 104 16 126 24 C118 46 94 56 72 48 Z"
+                fill="#86EFAC"
+                stroke="#15803D"
+                strokeWidth="1.4"
+              />
+              <path
+                d="M148 82 C156 64 176 58 192 66 C184 84 164 90 148 82 Z"
+                fill="#BBF7D0"
+                stroke="#16A34A"
+                strokeWidth="1.2"
+              />
+            </svg>
+          )}
+
+          {/* Layer 1: Gentle animated feathered mist/cloud veil */}
           <svg
             viewBox="0 0 1440 220"
             preserveAspectRatio="none"
@@ -257,11 +343,11 @@ export function SkyAtmosphere({
           >
             <path
               d="M0,128 C160,62 320,148 480,104 C640,60 800,152 960,96 C1120,42 1280,132 1440,88 L1440,220 L0,220 Z"
-              fill={isDarkMode ? '#183364' : '#FFFFFF'}
+              fill={isForest ? (isDarkMode ? '#0D3824' : '#FFFFFF') : isDarkMode ? '#183364' : '#FFFFFF'}
             />
           </svg>
 
-          {/* Layer 2: Counter-drifting pale horizon cloud blending smoothly to porcelain */}
+          {/* Layer 2: Counter-drifting horizon mist blending smoothly to page canvas */}
           <svg
             viewBox="0 0 1440 220"
             preserveAspectRatio="none"
@@ -271,7 +357,7 @@ export function SkyAtmosphere({
           >
             <path
               d="M0,158 C210,108 390,176 580,136 C770,96 980,172 1180,126 C1310,98 1390,134 1440,142 L1440,220 L0,220 Z"
-              fill={isDarkMode ? '#0A1833' : '#F2F7FE'}
+              fill={isForest ? (isDarkMode ? '#072015' : '#EFFBF3') : isDarkMode ? '#0A1833' : '#F2F7FE'}
             />
           </svg>
 

@@ -77,7 +77,7 @@ function parseEntryYear(period: string): { yearLabel: string; sortScore: number 
   const lower = cleaned.toLowerCase();
   if (lower.includes('hiện tại') || lower.includes('present') || lower.includes('now')) {
     const nowYear = new Date().getFullYear();
-    return { yearLabel: String(nowYear), sortScore: nowYear * 100 + 99 };
+    return { yearLabel: String(nowYear), sortScore: nowYear * 10000 + 9999 };
   }
 
   const yearMatches = cleaned.match(/(?:19|20)\d{2}/g);
@@ -86,6 +86,21 @@ function parseEntryYear(period: string): { yearLabel: string; sortScore: number 
   }
 
   const latestYear = Math.max(...yearMatches.map((m) => Number.parseInt(m, 10)));
+  const fullDates = [...cleaned.matchAll(/(\d{1,2})\s*[\/\-]\s*(\d{1,2})\s*[\/\-]\s*((?:19|20)\d{2})/g)];
+  if (fullDates.length > 0) {
+    let bestScore = 0;
+    for (const m of fullDates) {
+      const day = Math.min(31, Math.max(1, Number.parseInt(m[1], 10)));
+      const month = Math.min(12, Math.max(1, Number.parseInt(m[2], 10)));
+      const year = Number.parseInt(m[3], 10);
+      bestScore = Math.max(bestScore, year * 10000 + month * 100 + day);
+    }
+    return {
+      yearLabel: String(latestYear),
+      sortScore: Math.floor(bestScore / 10000) >= latestYear ? bestScore : latestYear * 10000 + 600,
+    };
+  }
+
   const monthMatch = cleaned.match(/(?:tháng\s*)?(\d{1,2})\s*[\/\-]\s*(?:19|20)\d{2}/i);
   const month = monthMatch
     ? Math.min(12, Math.max(1, Number.parseInt(monthMatch[1], 10)))
@@ -93,7 +108,7 @@ function parseEntryYear(period: string): { yearLabel: string; sortScore: number 
 
   return {
     yearLabel: String(latestYear),
-    sortScore: latestYear * 100 + month,
+    sortScore: latestYear * 10000 + month * 100,
   };
 }
 
@@ -383,8 +398,15 @@ export function HomePage({
       </div>
     ) : null;
 
+  const portraitThemeVariant =
+    appearance.stylePreset === 'forest' ? 'forest' : isSkyTheme ? 'sky' : 'plain';
+
   const portraitElement = (sizeClass = 'h-32 w-32 sm:h-40 sm:w-40') => (
-    <SkyPortraitFrame mode={effectiveMode} isSkyTheme={isSkyTheme}>
+    <SkyPortraitFrame
+      mode={effectiveMode}
+      isSkyTheme={isSkyTheme}
+      themeVariant={portraitThemeVariant}
+    >
       {avatarSrc ? (
         <img
           src={avatarSrc}
@@ -469,7 +491,11 @@ export function HomePage({
               )}
             </div>
             <div className="shrink-0">
-              <SkyPortraitFrame mode={effectiveMode} isSkyTheme={isSkyTheme}>
+              <SkyPortraitFrame
+                mode={effectiveMode}
+                isSkyTheme={isSkyTheme}
+                themeVariant={portraitThemeVariant}
+              >
                 {avatarSrc ? (
                   <img
                     src={avatarSrc}

@@ -2,7 +2,7 @@ export type RouteView = 'home' | 'cv' | 'studio';
 
 export type PortfolioLayout = 'timeline' | 'timeline-alt' | 'minimal-grid';
 export type FontPreset = 'modern' | 'editorial' | 'tech';
-export type StylePreset = 'sky' | 'sky-pastel' | 'editorial' | 'minimal';
+export type StylePreset = 'forest' | 'sky' | 'sky-pastel' | 'editorial' | 'minimal';
 export type SkyBackdrop = 'cumulus' | 'pastel' | 'horizon' | 'none';
 export type BorderRadiusScale = 'sharp' | 'balanced' | 'soft';
 export type HeroLayout = 'split' | 'centered' | 'card';

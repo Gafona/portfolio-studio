@@ -251,6 +251,71 @@ export const BUILTIN_STICKERS: BuiltinStickerDef[] = [
       </svg>
     ),
   },
+  {
+    id: 'forest-leaf',
+    label: 'Lá rừng xanh',
+    render: () => (
+      <svg viewBox="0 0 100 100" className="h-full w-full drop-shadow-md">
+        <path
+          d="M20 76 C22 36 46 18 82 18 C82 54 64 78 24 80 Z"
+          fill="#4ADE80"
+          stroke="#15803D"
+          strokeWidth="2.5"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M16 84 C34 66 56 44 78 22 M44 56 L38 40 M58 42 L68 48"
+          fill="none"
+          stroke="#166534"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+        />
+      </svg>
+    ),
+  },
+  {
+    id: 'forest-sprout',
+    label: 'Chồi non ban mai',
+    render: () => (
+      <svg viewBox="0 0 100 100" className="h-full w-full drop-shadow-md">
+        <path
+          d="M50 84 V44"
+          fill="none"
+          stroke="#15803D"
+          strokeWidth="4"
+          strokeLinecap="round"
+        />
+        <path
+          d="M50 52 C26 52 16 36 20 20 C36 20 50 32 50 52 Z"
+          fill="#86EFAC"
+          stroke="#15803D"
+          strokeWidth="2.2"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M50 44 C50 26 64 16 82 18 C84 36 72 48 50 44 Z"
+          fill="#34D399"
+          stroke="#15803D"
+          strokeWidth="2.2"
+          strokeLinejoin="round"
+        />
+        <ellipse cx="50" cy="84" rx="18" ry="5" fill="#A7F3D0" stroke="#15803D" strokeWidth="1.8" />
+      </svg>
+    ),
+  },
+  {
+    id: 'forest-firefly',
+    label: 'Đom đóm rừng đêm',
+    render: () => (
+      <svg viewBox="0 0 100 100" className="h-full w-full drop-shadow-md">
+        <circle cx="54" cy="60" r="24" fill="#FEF08A" opacity="0.35" />
+        <ellipse cx="36" cy="36" rx="14" ry="8" transform="rotate(-24 36 36)" fill="#A7F3D0" stroke="#059669" strokeWidth="2" />
+        <ellipse cx="64" cy="36" rx="14" ry="8" transform="rotate(24 64 36)" fill="#A7F3D0" stroke="#059669" strokeWidth="2" />
+        <ellipse cx="50" cy="48" rx="9" ry="12" fill="#064E3B" />
+        <circle cx="50" cy="60" r="9" fill="#FDE047" stroke="#F59E0B" strokeWidth="2" />
+      </svg>
+    ),
+  },
 ];
 
 export const QUICK_EMOJI_STICKERS = [

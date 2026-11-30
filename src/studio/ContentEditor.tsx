@@ -22,6 +22,7 @@ import type {
   SocialPlatform,
 } from '../types/portfolio';
 import { createId, moveItem } from '../utils/assets';
+import { DatePickerField } from './DatePickerField';
 import { ImageUploader } from './ImageUploader';
 
 export type ContentEditorSection =
@@ -436,7 +437,7 @@ function ProfileEditor({
     <div className="space-y-4">
       <div className="space-y-3 rounded-xl border border-zinc-200 bg-white p-4">
         <h3 className="font-heading text-sm font-bold text-zinc-900">Thông tin cơ bản</h3>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 @sm:grid-cols-2">
           <div className="space-y-1">
             <label className={labelClass}>Họ và tên</label>
             <input
@@ -493,7 +494,7 @@ function ProfileEditor({
           onNotify={onNotify}
         />
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 @sm:grid-cols-2">
           <div className="space-y-1">
             <label className={labelClass}>Email</label>
             <input
@@ -1011,7 +1012,7 @@ function ExperienceListEditor({
 
             {isOpen && (
               <div className="space-y-3 border-t border-zinc-100 p-3.5">
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid gap-3 @sm:grid-cols-2">
                   <div className="space-y-1">
                     <label className={labelClass}>Chức danh / Vai trò</label>
                     <input
@@ -1034,12 +1035,12 @@ function ExperienceListEditor({
                   </div>
                   <div className="space-y-1">
                     <label className={labelClass}>Thời gian</label>
-                    <input
-                      type="text"
+                    <DatePickerField
+                      mode="period"
                       value={exp.period}
-                      onChange={(e) => updateExperience(exp.id, { period: e.target.value })}
+                      onChange={(val) => updateExperience(exp.id, { period: val })}
                       placeholder="03/2024 – Hiện tại"
-                      className={inputClass}
+                      ariaLabel="Thời gian làm việc"
                     />
                   </div>
                   <div className="space-y-1">
@@ -1332,7 +1333,7 @@ function ProjectListEditor({
                     className={inputClass}
                   />
                 </div>
-                <div className="grid gap-3 sm:grid-cols-3">
+                <div className="grid gap-3 @sm:grid-cols-2 @lg:grid-cols-3">
                   <div className="space-y-1">
                     <label className={labelClass}>Phân loại</label>
                     <input
@@ -1352,13 +1353,14 @@ function ProjectListEditor({
                       className={inputClass}
                     />
                   </div>
-                  <div className="space-y-1">
+                  <div className="space-y-1 @sm:col-span-2 @lg:col-span-1">
                     <label className={labelClass}>Thời gian</label>
-                    <input
-                      type="text"
+                    <DatePickerField
+                      mode="period"
                       value={proj.period}
-                      onChange={(e) => updateProject(proj.id, { period: e.target.value })}
-                      className={inputClass}
+                      onChange={(val) => updateProject(proj.id, { period: val })}
+                      placeholder="2025 hoặc 06/2025 – 11/2025"
+                      ariaLabel="Thời gian thực hiện dự án"
                     />
                   </div>
                 </div>
@@ -1744,7 +1746,7 @@ function AchievementListEditor({
                   />
                 </div>
 
-                <div className="grid gap-3 sm:grid-cols-3">
+                <div className="grid gap-3 @sm:grid-cols-2 @lg:grid-cols-3">
                   <div className="space-y-1">
                     <label className={labelClass}>Phân loại</label>
                     <select
@@ -1770,13 +1772,14 @@ function AchievementListEditor({
                       className={inputClass}
                     />
                   </div>
-                  <div className="space-y-1">
+                  <div className="space-y-1 @sm:col-span-2 @lg:col-span-1">
                     <label className={labelClass}>Thời gian</label>
-                    <input
-                      type="text"
+                    <DatePickerField
+                      mode="date"
                       value={ach.date}
-                      onChange={(e) => updateAchievement(ach.id, { date: e.target.value })}
-                      className={inputClass}
+                      onChange={(val) => updateAchievement(ach.id, { date: val })}
+                      placeholder="VD: 15/11/2025 hoặc 11/2025"
+                      ariaLabel="Thời gian đạt thành tích"
                     />
                   </div>
                 </div>

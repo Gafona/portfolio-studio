@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   ArrowLeft,
   Award,
@@ -11,6 +11,8 @@ import {
   Laptop,
   Loader2,
   Lock,
+  Maximize2,
+  Minimize2,
   MousePointerClick,
   Palette,
   Redo2,
@@ -73,6 +75,42 @@ type ViewportSize = 'desktop' | 'tablet' | 'mobile';
 
 const SECTION_STORAGE_KEY = 'portfolio_studio_section_v2';
 const PREVIEW_ROUTE_STORAGE_KEY = 'portfolio_studio_preview_v2';
+const INSPECTOR_LAYOUT_STORAGE_KEY = 'portfolio_studio_inspector_layout_v1';
+const MIN_INSPECTOR_WIDTH = 380;
+const DEFAULT_INSPECTOR_WIDTH = 480;
+const STANDARD_INSPECTOR_WIDTH = 460;
+const WIDE_INSPECTOR_WIDTH = 640;
+
+function getMaxInspectorWidth(): number {
+  if (typeof window === 'undefined') return 920;
+  return Math.max(MIN_INSPECTOR_WIDTH, Math.min(920, Math.floor(window.innerWidth * 0.72)));
+}
+
+function clampInspectorWidth(width: number): number {
+  const max = getMaxInspectorWidth();
+  return Math.round(Math.min(max, Math.max(MIN_INSPECTOR_WIDTH, width)));
+}
+
+function loadInspectorLayout(): { width: number; expanded: boolean } {
+  if (typeof window === 'undefined') {
+    return { width: DEFAULT_INSPECTOR_WIDTH, expanded: false };
+  }
+  try {
+    const raw = window.localStorage.getItem(INSPECTOR_LAYOUT_STORAGE_KEY);
+    if (!raw) return { width: clampInspectorWidth(DEFAULT_INSPECTOR_WIDTH), expanded: false };
+    const parsed = JSON.parse(raw) as { width?: unknown; expanded?: unknown };
+    const width =
+      typeof parsed.width === 'number' && !Number.isNaN(parsed.width)
+        ? clampInspectorWidth(parsed.width)
+        : clampInspectorWidth(DEFAULT_INSPECTOR_WIDTH);
+    return {
+      width,
+      expanded: Boolean(parsed.expanded),
+    };
+  } catch {
+    return { width: clampInspectorWidth(DEFAULT_INSPECTOR_WIDTH), expanded: false };
+  }
+}
 
 const RAIL_ITEMS: Array<{
   id: StudioSectionId;
@@ -147,6 +185,50 @@ export default function StudioPage({
   const [focusTarget, setFocusTarget] = useState<EditFocusTarget | null>(null);
   const [selectedStickerId, setSelectedStickerId] = useState<string | null>(null);
   const [mobileShowPreview, setMobileShowPreview] = useState(false);
+
+  const [initialInspectorLayout] = useState(loadInspectorLayout);
+  const [inspectorWidth, setInspectorWidth] = useState<number>(initialInspectorLayout.width);
+  const [inspectorExpanded, setInspectorExpanded] = useState<boolean>(
+    initialInspectorLayout.expanded,
+  );
+  const [maxInspectorWidth, setMaxInspectorWidth] = useState<number>(getMaxInspectorWidth);
+  const [isResizing, setIsResizing] = useState(false);
+  const dragStateRef = useRef<{ startX: number; startWidth: number } | null>(null);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        INSPECTOR_LAYOUT_STORAGE_KEY,
+        JSON.stringify({ width: inspectorWidth, expanded: inspectorExpanded }),
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }, [inspectorWidth, inspectorExpanded]);
+
+  useEffect(() => {
+    const handleResize = () => {
+      setMaxInspectorWidth(getMaxInspectorWidth());
+      setInspectorWidth((curr) => clampInspectorWidth(curr));
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  useEffect(() => {
+    if (!isResizing) return;
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = 'col-resize';
+    return () => {
+      document.body.style.userSelect = '';
+      document.body.style.cursor = '';
+    };
+  }, [isResizing]);
+
+  const applyInspectorPreset = useCallback((width: number) => {
+    setInspectorExpanded(false);
+    setInspectorWidth(clampInspectorWidth(width));
+  }, []);
 
   const handleSelectPreviewRoute = useCallback((next: PreviewRoute) => {
     setPreviewRoute(next);
@@ -520,81 +602,208 @@ export default function StudioPage({
 
         {/* Zone 2: Center Inspector */}
         <aside
-          className={`no-print flex h-full flex-1 flex-col border-r border-zinc-200 bg-zinc-50 lg:w-[400px] lg:flex-none xl:w-[430px] ${
-            mobileShowPreview ? 'hidden lg:flex' : 'flex'
-          }`}
+          style={{ '--studio-inspector-w': `${inspectorWidth}px` } as CSSProperties}
+          className={`no-print flex h-full flex-1 flex-col border-r border-zinc-200 bg-zinc-50 ${
+            inspectorExpanded
+              ? 'lg:flex-1 lg:border-r-0'
+              : 'lg:w-[var(--studio-inspector-w)] lg:flex-none'
+          } ${mobileShowPreview ? 'hidden lg:flex' : 'flex'}`}
         >
-          <div className="border-b border-zinc-200 bg-white px-4 py-3">
+          <div className="flex items-center justify-between gap-2 border-b border-zinc-200 bg-white px-4 py-2.5">
             <h2 className="font-heading text-sm font-bold text-zinc-900">
               {RAIL_ITEMS.find((i) => i.id === activeSection)?.label}
             </h2>
+
+            <div className="hidden items-center gap-1 lg:flex" role="group" aria-label="Độ rộng khung chỉnh sửa">
+              <button
+                type="button"
+                aria-pressed={
+                  !inspectorExpanded &&
+                  Math.abs(inspectorWidth - STANDARD_INSPECTOR_WIDTH) <= 30
+                }
+                onClick={() => applyInspectorPreset(STANDARD_INSPECTOR_WIDTH)}
+                title="Chiều rộng chuẩn (460px)"
+                className={`cursor-pointer rounded-md px-2 py-1 text-[11px] font-semibold transition ${
+                  !inspectorExpanded &&
+                  Math.abs(inspectorWidth - STANDARD_INSPECTOR_WIDTH) <= 30
+                    ? 'bg-zinc-900 text-white'
+                    : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900'
+                }`}
+              >
+                Chuẩn
+              </button>
+              <button
+                type="button"
+                aria-pressed={
+                  !inspectorExpanded && Math.abs(inspectorWidth - WIDE_INSPECTOR_WIDTH) <= 40
+                }
+                onClick={() => applyInspectorPreset(WIDE_INSPECTOR_WIDTH)}
+                title="Mở rộng khung chỉnh sửa (640px)"
+                className={`cursor-pointer rounded-md px-2 py-1 text-[11px] font-semibold transition ${
+                  !inspectorExpanded && Math.abs(inspectorWidth - WIDE_INSPECTOR_WIDTH) <= 40
+                    ? 'bg-zinc-900 text-white'
+                    : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900'
+                }`}
+              >
+                Rộng
+              </button>
+              <button
+                type="button"
+                aria-pressed={inspectorExpanded}
+                onClick={() => setInspectorExpanded((prev) => !prev)}
+                title={
+                  inspectorExpanded
+                    ? 'Thu nhỏ lại để hiện khung Xem trước'
+                    : 'Mở toàn màn hình chỉnh sửa'
+                }
+                className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition ${
+                  inspectorExpanded
+                    ? 'bg-blue-600 text-white'
+                    : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900'
+                }`}
+              >
+                {inspectorExpanded ? (
+                  <Minimize2 className="h-3 w-3" />
+                ) : (
+                  <Maximize2 className="h-3 w-3" />
+                )}
+                <span>Toàn màn</span>
+              </button>
+            </div>
           </div>
 
           <div className="flex-1 overflow-y-auto p-4">
-            {isContentSection && (
-              <ContentEditor
-                activeSection={activeSection as ContentEditorSection}
-                data={data}
-                canSaveLocally={canSaveLocally}
-                focusTarget={focusTarget}
-                onChange={onUpdateData}
-                onUndo={onUndo}
-                onNotify={onNotify}
-              />
-            )}
+            <div className={`@container ${inspectorExpanded ? 'mx-auto max-w-4xl' : ''}`}>
+              {isContentSection && (
+                <ContentEditor
+                  activeSection={activeSection as ContentEditorSection}
+                  data={data}
+                  canSaveLocally={canSaveLocally}
+                  focusTarget={focusTarget}
+                  onChange={onUpdateData}
+                  onUndo={onUndo}
+                  onNotify={onNotify}
+                />
+              )}
 
-            {activeSection === 'appearance' && (
-              <AppearanceEditor
-                mode="site"
-                data={data}
-                canSaveLocally={canSaveLocally}
-                onChange={onUpdateData}
-                onNotify={onNotify}
-              />
-            )}
+              {activeSection === 'appearance' && (
+                <AppearanceEditor
+                  mode="site"
+                  data={data}
+                  canSaveLocally={canSaveLocally}
+                  onChange={onUpdateData}
+                  onNotify={onNotify}
+                />
+              )}
 
-            {activeSection === 'stickers' && (
-              <StickerEditor
-                data={data}
-                canSaveLocally={canSaveLocally}
-                selectedStickerId={selectedStickerId}
-                onSelectSticker={setSelectedStickerId}
-                onChange={onUpdateData}
-                onNotify={onNotify}
-              />
-            )}
+              {activeSection === 'stickers' && (
+                <StickerEditor
+                  data={data}
+                  canSaveLocally={canSaveLocally}
+                  selectedStickerId={selectedStickerId}
+                  onSelectSticker={setSelectedStickerId}
+                  onChange={onUpdateData}
+                  onNotify={onNotify}
+                />
+              )}
 
-            {activeSection === 'cv' && (
-              <AppearanceEditor mode="cv" data={data} onChange={onUpdateData} />
-            )}
+              {activeSection === 'cv' && (
+                <AppearanceEditor mode="cv" data={data} onChange={onUpdateData} />
+              )}
 
-            {activeSection === 'data' && (
-              <DataManagerPanel
-                data={data}
-                isFirebaseEnabled={isFirebaseEnabled}
-                canSaveLocally={canSaveLocally}
-                canPublishToGitHub={canPublishToGitHub}
-                githubConfig={githubConfig}
-                onUpdateData={onUpdateData}
-                onUpdateGitHubConfig={onUpdateGitHubConfig}
-                onDisconnectGitHub={onDisconnectGitHub}
-                onExportJson={onExportJson}
-                onImportJson={onImportJson}
-                onLoadBlankProfile={onLoadBlankProfile}
-                onRestoreSampleData={onRestoreSampleData}
-                onLockStudio={onLockStudio}
-                onJumpSection={handleSelectSection}
-                onNotify={onNotify}
-              />
-            )}
+              {activeSection === 'data' && (
+                <DataManagerPanel
+                  data={data}
+                  isFirebaseEnabled={isFirebaseEnabled}
+                  canSaveLocally={canSaveLocally}
+                  canPublishToGitHub={canPublishToGitHub}
+                  githubConfig={githubConfig}
+                  onUpdateData={onUpdateData}
+                  onUpdateGitHubConfig={onUpdateGitHubConfig}
+                  onDisconnectGitHub={onDisconnectGitHub}
+                  onExportJson={onExportJson}
+                  onImportJson={onImportJson}
+                  onLoadBlankProfile={onLoadBlankProfile}
+                  onRestoreSampleData={onRestoreSampleData}
+                  onLockStudio={onLockStudio}
+                  onJumpSection={handleSelectSection}
+                  onNotify={onNotify}
+                />
+              )}
+            </div>
           </div>
         </aside>
+
+        {/* Resizable Drag Divider (Desktop) */}
+        {!inspectorExpanded && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Kéo để thay đổi độ rộng khung chỉnh sửa"
+            aria-valuenow={inspectorWidth}
+            aria-valuemin={MIN_INSPECTOR_WIDTH}
+            aria-valuemax={maxInspectorWidth}
+            tabIndex={0}
+            title="Kéo trái/phải để đổi độ rộng (nhấp đúp để đặt lại)"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              dragStateRef.current = { startX: e.clientX, startWidth: inspectorWidth };
+              setIsResizing(true);
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onPointerMove={(e) => {
+              if (!dragStateRef.current) return;
+              const delta = e.clientX - dragStateRef.current.startX;
+              setInspectorWidth(clampInspectorWidth(dragStateRef.current.startWidth + delta));
+            }}
+            onPointerUp={(e) => {
+              if (!dragStateRef.current) return;
+              dragStateRef.current = null;
+              setIsResizing(false);
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                e.currentTarget.releasePointerCapture(e.pointerId);
+              }
+            }}
+            onPointerCancel={() => {
+              dragStateRef.current = null;
+              setIsResizing(false);
+            }}
+            onDoubleClick={() => applyInspectorPreset(DEFAULT_INSPECTOR_WIDTH)}
+            onKeyDown={(e) => {
+              const step = e.shiftKey ? 64 : 24;
+              if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                setInspectorWidth((w) => clampInspectorWidth(w + step));
+              } else if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                setInspectorWidth((w) => clampInspectorWidth(w - step));
+              } else if (e.key === 'Home') {
+                e.preventDefault();
+                setInspectorWidth(MIN_INSPECTOR_WIDTH);
+              } else if (e.key === 'End') {
+                e.preventDefault();
+                setInspectorWidth(maxInspectorWidth);
+              }
+            }}
+            className={`no-print group relative hidden w-1.5 shrink-0 cursor-col-resize items-center justify-center transition-colors focus:outline-none lg:flex ${
+              isResizing
+                ? 'bg-blue-500/80'
+                : 'bg-zinc-200/70 hover:bg-blue-400/70 focus:bg-blue-500/80'
+            }`}
+          >
+            <span
+              className={`h-9 w-1 rounded-full transition ${
+                isResizing ? 'bg-white' : 'bg-zinc-400 group-hover:bg-white'
+              }`}
+            />
+          </div>
+        )}
 
         {/* Zone 3: Browser-Framed Live Preview */}
         <main
           className={`flex-1 overflow-y-auto bg-zinc-200/75 p-3 sm:p-5 print:block print:overflow-visible print:bg-white print:p-0 ${
-            mobileShowPreview ? 'block' : 'hidden lg:block'
-          }`}
+            mobileShowPreview ? 'block' : 'hidden'
+          } ${inspectorExpanded ? 'lg:hidden' : 'lg:block'}`}
         >
           <div className="no-print mb-3 flex items-center justify-between gap-2 lg:hidden">
             <div className="flex items-center gap-1 rounded-full bg-white p-1 shadow-sm">

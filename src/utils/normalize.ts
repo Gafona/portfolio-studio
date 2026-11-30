@@ -115,7 +115,13 @@ export const DEFAULT_CV_SECTION_ORDER: CvSectionKey[] = [
 ];
 
 function normalizeStylePreset(value: unknown): StylePreset {
-  if (value === 'sky' || value === 'sky-pastel' || value === 'editorial' || value === 'minimal') {
+  if (
+    value === 'forest' ||
+    value === 'sky' ||
+    value === 'sky-pastel' ||
+    value === 'editorial' ||
+    value === 'minimal'
+  ) {
     return value;
   }
   if (value === 'nordic') return 'sky-pastel';
@@ -315,7 +321,7 @@ export function createBlankPortfolioData(preserveStudioAccess?: StudioAccessConf
     appearance: {
       stylePreset: 'sky',
       skyBackdrop: 'cumulus',
-      mode: 'dark',
+      mode: 'light',
       accentColor: '#1558C0',
       fontPreset: 'modern',
       borderRadius: 'soft',

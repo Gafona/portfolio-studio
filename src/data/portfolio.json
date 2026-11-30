@@ -26,7 +26,7 @@
   "appearance": {
     "stylePreset": "sky",
     "skyBackdrop": "cumulus",
-    "mode": "dark",
+    "mode": "light",
     "accentColor": "#1558C0",
     "fontPreset": "modern",
     "borderRadius": "soft",

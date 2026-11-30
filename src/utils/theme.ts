@@ -22,6 +22,8 @@ export interface AccentPreset {
 
 export const ACCENT_PRESETS: AccentPreset[] = [
   { name: 'Azure Sky', value: '#1558C0' },
+  { name: 'Emerald Forest', value: '#15803D' },
+  { name: 'Deep Pine', value: '#166534' },
   { name: 'Cerulean', value: '#0369A1' },
   { name: 'Indigo', value: '#4338CA' },
   { name: 'Teal', value: '#0F766E' },
@@ -90,17 +92,61 @@ export interface StylePresetDefinition {
 }
 
 export const STYLE_PRESETS: Record<StylePreset, StylePresetDefinition> = {
+  forest: {
+    id: 'forest',
+    label: 'Rừng Xanh Nắng Sáng',
+    description: 'Tán rừng xanh ngập nắng ban mai (Tối: Rừng đêm đom đóm)',
+    defaultMode: 'light',
+    defaultSkyBackdrop: 'cumulus',
+    swatches: ['#15803D', '#A7F3D0', '#F0FDF4'],
+    light: {
+      canvas: '#F2FBF5',
+      skyPageBg:
+        'linear-gradient(180deg, #C7F0D6 0%, #E0F7E8 18%, #EFFBF3 38%, #F6FCF8 64%, #FFFFFF 100%)',
+      surface: '#FFFFFF',
+      glass: 'rgba(255, 255, 255, 0.88)',
+      glassBg:
+        'linear-gradient(155deg, rgba(255, 255, 255, 0.93) 0%, rgba(240, 253, 244, 0.84) 100%)',
+      glassHighlight: 'rgba(255, 255, 255, 0.96)',
+      shadowGlass: '0 14px 40px -18px rgba(6, 78, 59, 0.14)',
+      subtle: '#E6F6EC',
+      inkPrimary: '#08291B',
+      inkSecondary: '#1E4A35',
+      inkMuted: '#325E48',
+      borderSubtle: 'rgba(21, 128, 61, 0.16)',
+      borderStrong: 'rgba(21, 128, 61, 0.32)',
+      shadowCard: '0 8px 28px -12px rgba(6, 78, 59, 0.10)',
+    },
+    dark: {
+      canvas: '#05150E',
+      skyPageBg:
+        'linear-gradient(180deg, #072015 0%, #0B2D1E 28%, #071D13 64%, #05150E 100%)',
+      surface: '#0B2217',
+      glass: 'rgba(11, 34, 23, 0.82)',
+      glassBg:
+        'linear-gradient(155deg, rgba(14, 42, 29, 0.84) 0%, rgba(8, 26, 18, 0.76) 100%)',
+      glassHighlight: 'rgba(167, 243, 208, 0.18)',
+      shadowGlass: '0 18px 44px -18px rgba(2, 12, 7, 0.80)',
+      subtle: '#113022',
+      inkPrimary: '#ECFDF5',
+      inkSecondary: '#C6EBD8',
+      inkMuted: '#8FC4AA',
+      borderSubtle: 'rgba(110, 231, 183, 0.18)',
+      borderStrong: 'rgba(110, 231, 183, 0.34)',
+      shadowCard: '0 14px 36px -14px rgba(2, 12, 7, 0.78)',
+    },
+  },
   sky: {
     id: 'sky',
-    label: 'Bầu Trời & Sao',
-    description: 'Trời đêm sao lấp lánh (Sáng: Mây ban mai trong trẻo)',
-    defaultMode: 'dark',
+    label: 'Bầu Trời Ban Mai',
+    description: 'Mây nắng ban mai sáng trong (Tối: Trời đêm sao lấp lánh)',
+    defaultMode: 'light',
     defaultSkyBackdrop: 'cumulus',
     swatches: ['#1558C0', '#9FD0FB', '#091732'],
     light: {
       canvas: '#F6FAFF',
       skyPageBg:
-        'linear-gradient(180deg, #CBE4FF 0%, #E2F0FE 18%, #F0F6FE 36%, #F7FAFF 62%, #FFFFFF 100%)',
+        'linear-gradient(180deg, #BCE0FF 0%, #DBEEFF 18%, #EEF7FF 36%, #F7FBFF 62%, #FFFFFF 100%)',
       surface: '#FFFFFF',
       glass: 'rgba(255, 255, 255, 0.88)',
       glassBg:
@@ -382,6 +428,12 @@ export function getSkyBackdropAsset(
     position: 'center' as const,
     fullPage: false,
   };
+
+  if (appearance.stylePreset === 'forest') {
+    return mode === 'dark'
+      ? { imagePath: 'themes/forest-night.jpg', isDarkHero: true, ...baseMeta }
+      : { imagePath: 'themes/forest-day.jpg', isDarkHero: false, ...baseMeta };
+  }
 
   if (mode === 'dark') {
     return { imagePath: 'themes/sky-night.jpg', isDarkHero: true, ...baseMeta };

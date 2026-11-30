@@ -6,26 +6,30 @@ interface SkyPortraitFrameProps {
   children: ReactNode;
   mode: ThemeMode;
   isSkyTheme: boolean;
+  themeVariant?: 'sky' | 'forest' | 'plain';
 }
 
 /**
- * Custom celestial halo frame surrounding the Hero portrait.
+ * Custom celestial or botanical halo frame surrounding the Hero portrait.
  * Falls back to a clean unadorned wrapper on Editorial/Minimal presets.
  */
 export function SkyPortraitFrame({
   children,
   mode,
   isSkyTheme,
+  themeVariant,
 }: SkyPortraitFrameProps) {
-  if (!isSkyTheme) {
+  const variant = themeVariant ?? (isSkyTheme ? 'sky' : 'plain');
+  if (variant === 'plain') {
     return <div className="relative inline-flex items-center justify-center">{children}</div>;
   }
 
   const isDark = mode === 'dark';
+  const isForest = variant === 'forest';
 
   return (
     <div className="relative inline-flex items-center justify-center p-2.5 sm:p-3">
-      {/* Rotating orbital constellation ring */}
+      {/* Rotating orbital ring */}
       <svg
         aria-hidden="true"
         viewBox="0 0 240 240"
@@ -35,18 +39,18 @@ export function SkyPortraitFrame({
           <linearGradient id="skyOrbitGrad" x1="0%" y1="0%" x2="100%" y2="100%">
             <stop
               offset="0%"
-              stopColor={isDark ? '#BAE6FD' : '#FFFFFF'}
-              stopOpacity={isDark ? 0.52 : 0.72}
+              stopColor={isForest ? (isDark ? '#86EFAC' : '#15803D') : isDark ? '#BAE6FD' : '#FFFFFF'}
+              stopOpacity={isForest ? (isDark ? 0.52 : 0.42) : isDark ? 0.52 : 0.72}
             />
             <stop
               offset="50%"
-              stopColor={isDark ? '#7DD3FC' : '#FDE68A'}
-              stopOpacity={isDark ? 0.22 : 0.45}
+              stopColor={isForest ? (isDark ? '#FDE68A' : '#86EFAC') : isDark ? '#7DD3FC' : '#FDE68A'}
+              stopOpacity={isDark ? 0.25 : 0.45}
             />
             <stop
               offset="100%"
-              stopColor={isDark ? '#E0F2FE' : '#FFFFFF'}
-              stopOpacity={isDark ? 0.45 : 0.65}
+              stopColor={isForest ? (isDark ? '#6EE7B7' : '#22C55E') : isDark ? '#E0F2FE' : '#FFFFFF'}
+              stopOpacity={isForest ? (isDark ? 0.45 : 0.38) : isDark ? 0.45 : 0.65}
             />
           </linearGradient>
         </defs>
@@ -59,38 +63,78 @@ export function SkyPortraitFrame({
           strokeWidth="1.25"
           strokeDasharray="6 7"
         />
-        {/* Four-point celestial star top-right on orbit */}
-        <path
-          d="M198 44 L200.2 50.8 L207 53 L200.2 55.2 L198 62 L195.8 55.2 L189 53 L195.8 50.8 Z"
-          fill={isDark ? '#E0F2FE' : '#FEF3C7'}
-          opacity={0.9}
-        />
-        {/* Tiny secondary moonlet dot bottom-left on orbit */}
-        <circle
-          cx="34"
-          cy="182"
-          r="3.2"
-          fill={isDark ? '#93C5FD' : '#FFFFFF'}
-          opacity={0.85}
-        />
+        {isForest ? (
+          <>
+            <path
+              d="M192 50 C197 44 205 44 208 48 C206 54 198 56 192 50 Z"
+              fill={isDark ? '#FEF08A' : '#15803D'}
+              opacity={0.85}
+            />
+            <circle
+              cx="34"
+              cy="182"
+              r="3.2"
+              fill={isDark ? '#FDE047' : '#22C55E'}
+              opacity={0.85}
+            />
+          </>
+        ) : (
+          <>
+            {/* Four-point celestial star top-right on orbit */}
+            <path
+              d="M198 44 L200.2 50.8 L207 53 L200.2 55.2 L198 62 L195.8 55.2 L189 53 L195.8 50.8 Z"
+              fill={isDark ? '#E0F2FE' : '#FEF3C7'}
+              opacity={0.9}
+            />
+            {/* Tiny secondary moonlet dot bottom-left on orbit */}
+            <circle
+              cx="34"
+              cy="182"
+              r="3.2"
+              fill={isDark ? '#93C5FD' : '#FFFFFF'}
+              opacity={0.85}
+            />
+          </>
+        )}
       </svg>
 
       {/* Main portrait slot */}
       <div className="relative z-10">{children}</div>
 
-      {/* Tactile floating cloud wisp at lower corner */}
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 88 38"
-        className="animate-float-gentle pointer-events-none absolute -bottom-1 -left-2 z-20 h-7 w-16 drop-shadow-sm select-none sm:h-8 sm:w-20"
-      >
-        <path
-          d="M16 32 H68 C75 32 80 27.5 80 21.5 C80 16 75.5 11.8 69.8 11.8 C68.6 11.8 67.5 12 66.4 12.3 C63.8 6.4 57.6 2.5 50.4 2.5 C41.3 2.5 33.8 8.8 32.5 16.9 C30.8 15.8 28.7 15.2 26.5 15.2 C20.4 15.2 15.5 19.7 15.3 25.3 C11.4 25.8 8.5 28.5 8.5 31.4 C8.5 31.8 11.8 32 16 32 Z"
-          fill={isDark ? 'rgba(30, 58, 110, 0.92)' : 'rgba(255, 255, 255, 0.94)'}
-          stroke={isDark ? 'rgba(186, 230, 253, 0.35)' : 'rgba(255, 255, 255, 1)'}
-          strokeWidth="1"
-        />
-      </svg>
+      {isForest ? (
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 88 42"
+          className="animate-float-gentle pointer-events-none absolute -bottom-1 -left-2 z-20 h-7 w-16 drop-shadow-sm select-none sm:h-8 sm:w-20"
+        >
+          <path
+            d="M14 34 C16 14 34 6 58 10 C54 26 38 36 14 34 Z"
+            fill={isDark ? 'rgba(16, 62, 42, 0.92)' : 'rgba(255, 255, 255, 0.95)'}
+            stroke={isDark ? 'rgba(134, 239, 172, 0.45)' : 'rgba(21, 128, 61, 0.45)'}
+            strokeWidth="1.2"
+          />
+          <path
+            d="M42 30 C46 18 58 12 74 14 C72 26 60 33 42 30 Z"
+            fill={isDark ? 'rgba(22, 101, 52, 0.90)' : 'rgba(220, 252, 231, 0.96)'}
+            stroke={isDark ? 'rgba(134, 239, 172, 0.40)' : 'rgba(21, 128, 61, 0.35)'}
+            strokeWidth="1"
+          />
+        </svg>
+      ) : (
+        /* Tactile floating cloud wisp at lower corner */
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 88 38"
+          className="animate-float-gentle pointer-events-none absolute -bottom-1 -left-2 z-20 h-7 w-16 drop-shadow-sm select-none sm:h-8 sm:w-20"
+        >
+          <path
+            d="M16 32 H68 C75 32 80 27.5 80 21.5 C80 16 75.5 11.8 69.8 11.8 C68.6 11.8 67.5 12 66.4 12.3 C63.8 6.4 57.6 2.5 50.4 2.5 C41.3 2.5 33.8 8.8 32.5 16.9 C30.8 15.8 28.7 15.2 26.5 15.2 C20.4 15.2 15.5 19.7 15.3 25.3 C11.4 25.8 8.5 28.5 8.5 31.4 C8.5 31.8 11.8 32 16 32 Z"
+            fill={isDark ? 'rgba(30, 58, 110, 0.92)' : 'rgba(255, 255, 255, 0.94)'}
+            stroke={isDark ? 'rgba(186, 230, 253, 0.35)' : 'rgba(255, 255, 255, 1)'}
+            strokeWidth="1"
+          />
+        </svg>
+      )}
     </div>
   );
 }
@@ -258,6 +302,7 @@ export function SkyHorizonDivider({ appearance, mode }: SkyHorizonDividerProps) 
   if (!asset) return null;
 
   const isDark = mode === 'dark';
+  const isForest = appearance.stylePreset === 'forest';
 
   return (
     <div
@@ -267,8 +312,16 @@ export function SkyHorizonDivider({ appearance, mode }: SkyHorizonDividerProps) 
       <svg viewBox="0 0 1200 120" preserveAspectRatio="none" className="h-full w-full">
         <defs>
           <linearGradient id="horizonWaveDay" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor={isDark ? '#1D4ED8' : '#93C5FD'} stopOpacity={isDark ? 0.14 : 0.24} />
-            <stop offset="100%" stopColor={isDark ? '#071022' : '#FAFDFE'} stopOpacity="0" />
+            <stop
+              offset="0%"
+              stopColor={isForest ? (isDark ? '#15803D' : '#86EFAC') : isDark ? '#1D4ED8' : '#93C5FD'}
+              stopOpacity={isDark ? 0.16 : 0.26}
+            />
+            <stop
+              offset="100%"
+              stopColor={isForest ? (isDark ? '#05150E' : '#F2FBF5') : isDark ? '#071022' : '#FAFDFE'}
+              stopOpacity="0"
+            />
           </linearGradient>
         </defs>
 
@@ -282,15 +335,27 @@ export function SkyHorizonDivider({ appearance, mode }: SkyHorizonDividerProps) 
         <g className="animate-cloud-b">
           <path
             d="M-60,96 C150,64 320,108 510,78 C710,48 890,104 1080,74 C1170,60 1220,78 1260,88 L1260,120 L-60,120 Z"
-            fill={isDark ? 'rgba(147, 197, 253, 0.08)' : 'rgba(255, 255, 255, 0.72)'}
+            fill={
+              isForest
+                ? isDark
+                  ? 'rgba(134, 239, 172, 0.08)'
+                  : 'rgba(255, 255, 255, 0.72)'
+                : isDark
+                  ? 'rgba(147, 197, 253, 0.08)'
+                  : 'rgba(255, 255, 255, 0.72)'
+            }
           />
         </g>
 
         {isDark ? (
-          <g fill="#E0F2FE" opacity="0.65">
-            <circle cx="240" cy="34" r="1.4" />
-            <circle cx="620" cy="24" r="1.6" />
-            <circle cx="980" cy="36" r="1.2" />
+          <g fill={isForest ? '#FEF08A' : '#E0F2FE'} opacity="0.72">
+            <circle cx="240" cy="34" r="1.5" />
+            <circle cx="620" cy="24" r="1.8" />
+            <circle cx="980" cy="36" r="1.4" />
+          </g>
+        ) : isForest ? (
+          <g transform="translate(860, 26)" className="animate-leaf-drift" opacity="0.5">
+            <path d="M0 14 C6 2 18 0 26 6 C18 18 6 18 0 14 Z" fill="#15803D" />
           </g>
         ) : (
           /* Quiet paper-plane gliding across sky horizon */
