@@ -32,8 +32,8 @@ export function ImageUploader({
   const previewUrl = resolveAssetUrl(value);
 
   const processFile = async (file: File) => {
-    if (!file.type.startsWith('image/')) {
-      onNotify?.('error', 'Vui lòng chọn tệp hình ảnh (PNG, JPG, WEBP, GIF, SVG).');
+    if (!/^image\/(?:png|jpeg|jpg|webp|gif)$/i.test(file.type)) {
+      onNotify?.('error', 'Vui lòng chọn tệp ảnh PNG, JPG, WEBP hoặc GIF (không nhận SVG).');
       return;
     }
 
@@ -43,6 +43,9 @@ export function ImageUploader({
     }
 
     const reader = new FileReader();
+    reader.onerror = () => {
+      onNotify?.('error', 'Không thể đọc tệp ảnh từ thiết bị. Vui lòng thử lại.');
+    };
     reader.onload = async () => {
       const dataUrl = typeof reader.result === 'string' ? reader.result : '';
       if (!dataUrl) {
@@ -206,7 +209,7 @@ export function ImageUploader({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+                accept="image/png,image/jpeg,image/webp,image/gif"
                 onChange={handleFileSelected}
                 className="hidden"
               />

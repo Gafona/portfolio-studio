@@ -214,13 +214,35 @@ export function DatePickerField({
       }
     };
 
+    const updatePosition = () => {
+      if (!wrapperRef.current || typeof window === 'undefined') return;
+      const rect = wrapperRef.current.getBoundingClientRect();
+      const popWidth = 288;
+      const popHeight = mode === 'date' ? 356 : 265;
+      const margin = 12;
+      const left = Math.max(
+        margin,
+        Math.min(rect.right - popWidth, window.innerWidth - popWidth - margin),
+      );
+      const fitsBelow = rect.bottom + 8 + popHeight <= window.innerHeight - margin;
+      const top = fitsBelow
+        ? rect.bottom + 6
+        : Math.max(margin, rect.top - popHeight - 6);
+      setCoords({ top, left });
+    };
+
+    updatePosition();
     window.addEventListener('mousedown', handlePointerDown);
     window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('scroll', updatePosition, true);
+    window.addEventListener('resize', updatePosition);
     return () => {
       window.removeEventListener('mousedown', handlePointerDown);
       window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('scroll', updatePosition, true);
+      window.removeEventListener('resize', updatePosition);
     };
-  }, [open]);
+  }, [open, mode]);
 
   const calendarCells = useMemo(() => {
     const firstDayOfMonth = new Date(viewYear, viewMonth, 1);

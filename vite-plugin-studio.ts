@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Plugin } from 'vite';
 
-const MAX_BODY_BYTES = 5 * 1024 * 1024; // 5MB
+const MAX_BODY_BYTES = 8 * 1024 * 1024; // 8MB (covers 5MB binary + base64 overhead)
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5MB
 
 const MIME_TO_EXT: Record<string, string> = {
@@ -12,8 +12,24 @@ const MIME_TO_EXT: Record<string, string> = {
   'image/jpg': 'jpg',
   'image/webp': 'webp',
   'image/gif': 'gif',
-  'image/svg+xml': 'svg',
 };
+
+function isLoopbackHost(hostHeader: string | undefined): boolean {
+  if (!hostHeader) return false;
+  const host = hostHeader.split(':')[0].toLowerCase();
+  return host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+}
+
+function isAllowedOrigin(originHeader: string | undefined): boolean {
+  if (!originHeader) return true;
+  try {
+    const u = new URL(originHeader);
+    const h = u.hostname.toLowerCase();
+    return h === 'localhost' || h === '127.0.0.1' || h === '::1';
+  } catch {
+    return false;
+  }
+}
 
 function sendJson(res: ServerResponse, status: number, payload: unknown): void {
   res.statusCode = status;
@@ -79,6 +95,18 @@ export function studioDevPlugin(): Plugin {
           return;
         }
 
+        if (req.method === 'POST') {
+          if (!isLoopbackHost(req.headers.host) || !isAllowedOrigin(req.headers.origin)) {
+            sendJson(res, 403, { ok: false, error: 'Yêu cầu ghi bị từ chối (Origin không hợp lệ).' });
+            return;
+          }
+          const ct = String(req.headers['content-type'] ?? '').toLowerCase();
+          if (!ct.includes('application/json')) {
+            sendJson(res, 415, { ok: false, error: 'Content-Type phải là application/json.' });
+            return;
+          }
+        }
+
         if (urlPath === '/__studio/save' && req.method === 'POST') {
           try {
             const body = await readJsonBody(req);
@@ -122,9 +150,9 @@ export function studioDevPlugin(): Plugin {
               return;
             }
 
-            const match = body.dataUrl.match(/^data:(image\/(?:png|jpeg|jpg|webp|gif|svg\+xml));base64,([A-Za-z0-9+/=]+)$/);
+            const match = body.dataUrl.match(/^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=]+)$/);
             if (!match) {
-              sendJson(res, 400, { ok: false, error: 'Định dạng ảnh không được hỗ trợ (chỉ chấp nhận PNG, JPG, WEBP, GIF, SVG).' });
+              sendJson(res, 400, { ok: false, error: 'Định dạng ảnh không được hỗ trợ (chỉ chấp nhận PNG, JPG, WEBP, GIF).' });
               return;
             }
 

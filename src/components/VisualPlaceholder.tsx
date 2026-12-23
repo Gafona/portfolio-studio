@@ -110,7 +110,7 @@ export function VisualPlaceholder({
 
       {/* Top Metadata Strip */}
       <div className="relative z-10 flex items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-accent bg-accent-soft px-2.5 py-0.5 text-[10px] font-bold tracking-widest text-accent">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-accent bg-accent-soft px-2.5 py-0.5 text-[10px] font-bold tracking-widest text-accent-safe">
           <Icon className="h-3 w-3" />
           {KIND_LABELS[variant]}
         </span>

@@ -191,43 +191,72 @@ export function normalizePortfolioData(raw: unknown, fallback: PortfolioData): P
     rawAppearance.portfolioLayout ?? fallback.appearance.portfolioLayout,
   );
 
+  const isObj = (v: unknown): v is Record<string, unknown> =>
+    typeof v === 'object' && v !== null && !Array.isArray(v);
+
   const projects: ProjectItem[] = Array.isArray(input.projects)
-    ? input.projects.map((proj) => ({
-        ...proj,
-        category: typeof proj.category === 'string' ? proj.category : 'Dự án',
-        galleryUrls: Array.isArray(proj.galleryUrls) ? proj.galleryUrls : [],
-        tags: Array.isArray(proj.tags) ? proj.tags : [],
-        caseStudy: {
-          problem: proj.caseStudy?.problem ?? '',
-          solution: proj.caseStudy?.solution ?? '',
-          impact: proj.caseStudy?.impact ?? '',
-        },
-      }))
+    ? input.projects.filter(isObj).map((rawProj) => {
+        const proj = rawProj as unknown as ProjectItem;
+        return {
+          ...proj,
+          category: typeof proj.category === 'string' ? proj.category : 'Dự án',
+          galleryUrls: Array.isArray(proj.galleryUrls)
+            ? proj.galleryUrls.filter((u): u is string => typeof u === 'string')
+            : [],
+          tags: Array.isArray(proj.tags)
+            ? proj.tags.filter((t): t is string => typeof t === 'string')
+            : [],
+          caseStudy: {
+            problem: proj.caseStudy?.problem ?? '',
+            solution: proj.caseStudy?.solution ?? '',
+            impact: proj.caseStudy?.impact ?? '',
+          },
+        };
+      })
     : fallback.projects;
 
   const experiences = Array.isArray(input.experiences)
-    ? input.experiences.map((exp) => ({
-        ...exp,
-        bullets: Array.isArray(exp.bullets) ? exp.bullets : [],
-        tags: Array.isArray(exp.tags) ? exp.tags : [],
-      }))
+    ? input.experiences.filter(isObj).map((rawExp) => {
+        const exp = rawExp as unknown as PortfolioData['experiences'][number];
+        return {
+          ...exp,
+          bullets: Array.isArray(exp.bullets)
+            ? exp.bullets.filter((b): b is string => typeof b === 'string')
+            : [],
+          tags: Array.isArray(exp.tags)
+            ? exp.tags.filter((t): t is string => typeof t === 'string')
+            : [],
+        };
+      })
     : fallback.experiences;
 
   const achievements = Array.isArray(input.achievements)
-    ? input.achievements.map((ach) => ({
-        ...ach,
-        tags: Array.isArray(ach.tags) ? ach.tags : [],
-      }))
+    ? input.achievements.filter(isObj).map((rawAch) => {
+        const ach = rawAch as unknown as PortfolioData['achievements'][number];
+        return {
+          ...ach,
+          tags: Array.isArray(ach.tags)
+            ? ach.tags.filter((t): t is string => typeof t === 'string')
+            : [],
+        };
+      })
     : fallback.achievements;
 
   const skills = Array.isArray(input.skills)
-    ? input.skills.map((group) => ({
-        ...group,
-        skills: Array.isArray(group.skills) ? group.skills : [],
-      }))
+    ? input.skills.filter(isObj).map((rawGroup) => {
+        const group = rawGroup as unknown as PortfolioData['skills'][number];
+        return {
+          ...group,
+          skills: Array.isArray(group.skills)
+            ? group.skills.filter((s): s is string => typeof s === 'string')
+            : [],
+        };
+      })
     : fallback.skills;
 
-  const education = Array.isArray(input.education) ? input.education : fallback.education;
+  const education = Array.isArray(input.education)
+    ? (input.education.filter(isObj) as unknown as PortfolioData['education'])
+    : fallback.education;
 
   const rawStudioHash = input.studioAccess?.passwordHash;
   const fallbackStudioHash = fallback.studioAccess?.passwordHash ?? DEFAULT_STUDIO_PASSWORD_HASH;
@@ -245,17 +274,23 @@ export function normalizePortfolioData(raw: unknown, fallback: PortfolioData): P
     rawAppearance.stickers ?? fallback.appearance.stickers,
   );
 
+  const normalizedOwnerUid =
+    typeof input.ownerUid === 'string' && input.ownerUid.trim()
+      ? input.ownerUid.trim()
+      : fallback.ownerUid;
+
   return {
     version: typeof input.version === 'number' ? input.version : 7,
     updatedAt: typeof input.updatedAt === 'string' ? input.updatedAt : fallback.updatedAt,
+    ...(normalizedOwnerUid ? { ownerUid: normalizedOwnerUid } : {}),
     profile: {
       ...fallback.profile,
       ...(input.profile ?? {}),
       highlights: Array.isArray(input.profile?.highlights)
-        ? input.profile.highlights
+        ? (input.profile.highlights.filter(isObj) as unknown as PortfolioData['profile']['highlights'])
         : fallback.profile.highlights,
       socials: Array.isArray(input.profile?.socials)
-        ? input.profile.socials
+        ? (input.profile.socials.filter(isObj) as unknown as PortfolioData['profile']['socials'])
         : fallback.profile.socials,
     },
     skills,

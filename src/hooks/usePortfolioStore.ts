@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import bundledData from '../data/portfolio.json';
 import type { PortfolioData, ThemeMode } from '../types/portfolio';
 import {
   IS_FIREBASE_CONFIGURED,
+  extractFirebaseAssetIds,
+  getFirebaseProjectId,
   hydrateFirebaseAssets,
   loadPortfolioFromFirestore,
   savePortfolioToFirestore,
@@ -22,8 +24,14 @@ const DRAFT_STORAGE_KEY = 'portfolio_studio_draft_v5';
 const VISITOR_THEME_KEY = 'portfolio_visitor_theme_v2';
 const FLASH_STORAGE_KEY = 'portfolio_studio_flash_v1';
 const MAX_HISTORY_STEPS = 30;
+const UNDO_COALESCE_MS = 450;
 
 const initialBundledData = bundledData as unknown as PortfolioData;
+
+function getCloudCacheKey(): string {
+  const pid = getFirebaseProjectId() || 'default';
+  return `portfolio_cloud_cache_v1_${pid}`;
+}
 
 function clonePortfolioData(input: PortfolioData): PortfolioData {
   return JSON.parse(JSON.stringify(input)) as PortfolioData;
@@ -65,33 +73,38 @@ function isValidPortfolioShape(value: unknown): value is Partial<PortfolioData> 
   );
 }
 
-function loadInitialStudioState(): {
-  data: PortfolioData;
-  snapshot: PortfolioData;
-  isDirty: boolean;
-} {
-  const base = getNormalizedBundled();
-  if (!IS_STUDIO_ENABLED || typeof window === 'undefined') {
-    return { data: base, snapshot: clonePortfolioData(base), isDirty: false };
-  }
-
+function readCloudCache(fallback: PortfolioData): PortfolioData | null {
+  if (!IS_FIREBASE_CONFIGURED || typeof window === 'undefined') return null;
   try {
-    const rawDraft = window.localStorage.getItem(DRAFT_STORAGE_KEY);
-    if (!rawDraft) {
-      return { data: base, snapshot: clonePortfolioData(base), isDirty: false };
-    }
-    const parsed = JSON.parse(rawDraft) as unknown;
-    if (!isValidPortfolioShape(parsed)) {
-      return { data: base, snapshot: clonePortfolioData(base), isDirty: false };
-    }
-    const normalizedDraft = normalizePortfolioData(parsed, base);
-    return {
-      data: normalizedDraft,
-      snapshot: clonePortfolioData(base),
-      isDirty: JSON.stringify(normalizedDraft) !== JSON.stringify(base),
-    };
+    const raw = window.localStorage.getItem(getCloudCacheKey());
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!isValidPortfolioShape(parsed)) return null;
+    return normalizePortfolioData(parsed, fallback);
   } catch {
-    return { data: base, snapshot: clonePortfolioData(base), isDirty: false };
+    return null;
+  }
+}
+
+function writeCloudCache(next: PortfolioData): void {
+  if (!IS_FIREBASE_CONFIGURED || typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(getCloudCacheKey(), JSON.stringify(next));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+function readLocalDraft(fallback: PortfolioData): PortfolioData | null {
+  if (!IS_STUDIO_ENABLED || typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!isValidPortfolioShape(parsed)) return null;
+    return normalizePortfolioData(parsed, fallback);
+  } catch {
+    return null;
   }
 }
 
@@ -102,18 +115,45 @@ export interface SaveResult {
 }
 
 export function usePortfolioStore(studioUnlocked = false) {
-  const [initialState] = useState(loadInitialStudioState);
-  const [data, setDataState] = useState<PortfolioData>(initialState.data);
-  const [savedSnapshot, setSavedSnapshot] = useState<PortfolioData>(initialState.snapshot);
+  const baseBundled = useMemo(() => getNormalizedBundled(), []);
+  const initialCache = useMemo(() => readCloudCache(baseBundled), [baseBundled]);
+
+  // Strict separation: publishedData drives public #/home & #/cv (never polluted by local drafts)
+  const [publishedData, setPublishedData] = useState<PortfolioData>(
+    () => initialCache ?? baseBundled,
+  );
+  const [draftData, setDraftData] = useState<PortfolioData>(
+    () => initialCache ?? baseBundled,
+  );
+  const [savedSnapshot, setSavedSnapshot] = useState<PortfolioData>(
+    () => clonePortfolioData(initialCache ?? baseBundled),
+  );
+  const [isLoadingCloud, setIsLoadingCloud] = useState<boolean>(
+    () => IS_FIREBASE_CONFIGURED && !initialCache,
+  );
+  const [hasCloudConflict, setHasCloudConflict] = useState<boolean>(false);
+
   const [past, setPast] = useState<PortfolioData[]>([]);
   const [future, setFuture] = useState<PortfolioData[]>([]);
-  const [isDirty, setIsDirty] = useState<boolean>(initialState.isDirty);
+  const [isDirty, setIsDirty] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [canSaveLocally, setCanSaveLocally] = useState<boolean>(false);
-  const [isLoadingCloud, setIsLoadingCloud] = useState<boolean>(IS_FIREBASE_CONFIGURED);
   const [assetRevision, setAssetRevision] = useState<number>(0);
   const [githubConfig, setGithubConfig] = useState<GitHubSyncConfig>(loadGitHubSyncConfig);
   const canPublishToGitHub = isGitHubPublishConfigured(githubConfig);
+
+  const draftRef = useRef<PortfolioData>(draftData);
+  const savedSnapshotRef = useRef<PortfolioData>(savedSnapshot);
+  const lastUndoPushRef = useRef<number>(0);
+  const draftHydratedRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    draftRef.current = draftData;
+  }, [draftData]);
+
+  useEffect(() => {
+    savedSnapshotRef.current = savedSnapshot;
+  }, [savedSnapshot]);
 
   const [visitorThemeOverride, setVisitorThemeOverride] = useState<ThemeMode | null>(() => {
     if (typeof window === 'undefined') return null;
@@ -126,6 +166,7 @@ export function usePortfolioStore(studioUnlocked = false) {
     return null;
   });
 
+  // Check local Vite dev server write API when not using Firebase
   useEffect(() => {
     if (!IS_STUDIO_ENABLED || IS_FIREBASE_CONFIGURED) return;
     let active = true;
@@ -147,28 +188,35 @@ export function usePortfolioStore(studioUnlocked = false) {
     };
   }, []);
 
+  // Load latest published document from Firestore (and update public cache)
   useEffect(() => {
     if (!IS_FIREBASE_CONFIGURED) return;
     let active = true;
 
-    loadPortfolioFromFirestore(getNormalizedBundled())
-      .then(async (cloudData) => {
+    loadPortfolioFromFirestore(baseBundled)
+      .then((cloudData) => {
         if (!active || !cloudData) return;
+        writeCloudCache(cloudData);
+        setPublishedData(cloudData);
         setSavedSnapshot(clonePortfolioData(cloudData));
-        let hasUnsavedDraft = false;
-        try {
-          hasUnsavedDraft = Boolean(window.localStorage.getItem(DRAFT_STORAGE_KEY));
-        } catch {
-          // Ignore storage error
+
+        const localDraft = readLocalDraft(cloudData);
+        if (studioUnlocked && localDraft) {
+          const draftTs = Date.parse(localDraft.updatedAt || '');
+          const cloudTs = Date.parse(cloudData.updatedAt || '');
+          if (!Number.isNaN(cloudTs) && !Number.isNaN(draftTs) && cloudTs > draftTs) {
+            setHasCloudConflict(true);
+            return;
+          }
+          if (JSON.stringify(localDraft) !== JSON.stringify(cloudData)) {
+            setDraftData(localDraft);
+            setIsDirty(true);
+            return;
+          }
         }
-        if (!hasUnsavedDraft) {
-          setDataState(cloudData);
-          setIsDirty(false);
-        }
-        const loadedCount = await hydrateFirebaseAssets(cloudData);
-        if (active && loadedCount > 0) {
-          setAssetRevision((rev) => rev + 1);
-        }
+        setDraftData(cloudData);
+        setIsDirty(false);
+        setHasCloudConflict(false);
       })
       .finally(() => {
         if (active) setIsLoadingCloud(false);
@@ -177,12 +225,69 @@ export function usePortfolioStore(studioUnlocked = false) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [baseBundled, studioUnlocked]);
+
+  // Load local draft ONLY once Studio is unlocked (never leaks onto public routes)
+  useEffect(() => {
+    if (!studioUnlocked) {
+      draftHydratedRef.current = false;
+      setHasCloudConflict(false);
+      setDraftData(publishedData);
+      setIsDirty(false);
+      setPast([]);
+      setFuture([]);
+      return;
+    }
+    if (draftHydratedRef.current) return;
+    draftHydratedRef.current = true;
+
+    const localDraft = readLocalDraft(publishedData);
+    if (!localDraft) {
+      setDraftData(publishedData);
+      setIsDirty(false);
+      return;
+    }
+
+    const dirty = JSON.stringify(localDraft) !== JSON.stringify(publishedData);
+    if (!dirty) {
+      try {
+        window.localStorage.removeItem(DRAFT_STORAGE_KEY);
+      } catch {
+        // Ignore storage error
+      }
+      setDraftData(publishedData);
+      setIsDirty(false);
+      return;
+    }
+
+    const draftTs = Date.parse(localDraft.updatedAt || '');
+    const cloudTs = Date.parse(publishedData.updatedAt || '');
+    if (
+      IS_FIREBASE_CONFIGURED &&
+      !Number.isNaN(cloudTs) &&
+      !Number.isNaN(draftTs) &&
+      cloudTs > draftTs
+    ) {
+      setHasCloudConflict(true);
+    }
+    setDraftData(localDraft);
+    setIsDirty(true);
+  }, [publishedData, studioUnlocked]);
+
+  // Memoize fb-asset:// ID key so typing never triggers Firestore reads
+  const activeAssetKey = useMemo(() => {
+    const ids = new Set<string>([
+      ...extractFirebaseAssetIds(publishedData),
+      ...(studioUnlocked ? extractFirebaseAssetIds(draftData) : []),
+    ]);
+    return Array.from(ids).sort().join(',');
+  }, [draftData, publishedData, studioUnlocked]);
 
   useEffect(() => {
-    if (!IS_FIREBASE_CONFIGURED) return;
+    if (!IS_FIREBASE_CONFIGURED || !activeAssetKey) return;
     let active = true;
-    hydrateFirebaseAssets(data).then((loadedCount) => {
+    const payload = studioUnlocked ? draftRef.current : publishedData;
+    hydrateFirebaseAssets(payload).then((loadedCount) => {
       if (active && loadedCount > 0) {
         setAssetRevision((rev) => rev + 1);
       }
@@ -190,7 +295,7 @@ export function usePortfolioStore(studioUnlocked = false) {
     return () => {
       active = false;
     };
-  }, [data]);
+  }, [activeAssetKey, publishedData, studioUnlocked]);
 
   useEffect(() => {
     if (!IS_STUDIO_ENABLED || !studioUnlocked || !isDirty) return;
@@ -218,27 +323,52 @@ export function usePortfolioStore(studioUnlocked = false) {
   }, []);
 
   const commitChange = useCallback(
-    (next: PortfolioData) => {
-      setPast((prevPast) => [...prevPast.slice(-(MAX_HISTORY_STEPS - 1)), data]);
+    (next: PortfolioData, forceUndoPoint = false) => {
+      const prev = draftRef.current;
+      const now = Date.now();
+      if (forceUndoPoint || now - lastUndoPushRef.current > UNDO_COALESCE_MS) {
+        setPast((prevPast) => [...prevPast.slice(-(MAX_HISTORY_STEPS - 1)), prev]);
+      }
+      lastUndoPushRef.current = now;
       setFuture([]);
-      setDataState(next);
-      persistDraft(next, savedSnapshot);
+      draftRef.current = next;
+      setDraftData(next);
+      persistDraft(next, savedSnapshotRef.current);
     },
-    [data, persistDraft, savedSnapshot],
+    [persistDraft],
   );
 
-  const setData = useCallback(
-    (next: PortfolioData) => {
-      commitChange(normalizePortfolioData(next, savedSnapshot));
-    },
-    [commitChange, savedSnapshot],
-  );
+  const acceptCloudVersion = useCallback(() => {
+    const cloud = clonePortfolioData(publishedData);
+    try {
+      window.localStorage.removeItem(DRAFT_STORAGE_KEY);
+    } catch {
+      // Ignore storage error
+    }
+    draftRef.current = cloud;
+    setDraftData(cloud);
+    setSavedSnapshot(clonePortfolioData(cloud));
+    setIsDirty(false);
+    setHasCloudConflict(false);
+    setPast([]);
+    setFuture([]);
+  }, [publishedData]);
+
+  const keepLocalDraft = useCallback(() => {
+    setHasCloudConflict(false);
+    const stamped: PortfolioData = {
+      ...draftRef.current,
+      updatedAt: new Date().toISOString(),
+    };
+    commitChange(stamped, true);
+  }, [commitChange]);
 
   const updateData = useCallback(
     (updater: (prev: PortfolioData) => PortfolioData) => {
-      const next = updater(data);
-      if (next === data) return;
-      if (next.appearance.mode !== data.appearance.mode) {
+      const prev = draftRef.current;
+      const next = updater(prev);
+      if (next === prev) return;
+      if (next.appearance.mode !== prev.appearance.mode) {
         setVisitorThemeOverride(null);
         try {
           window.localStorage.removeItem(VISITOR_THEME_KEY);
@@ -248,26 +378,36 @@ export function usePortfolioStore(studioUnlocked = false) {
       }
       commitChange(next);
     },
-    [commitChange, data],
+    [commitChange],
   );
 
   const undo = useCallback(() => {
-    if (past.length === 0) return;
-    const previous = past[past.length - 1];
-    setPast((prevPast) => prevPast.slice(0, -1));
-    setFuture((prevFuture) => [data, ...prevFuture.slice(0, MAX_HISTORY_STEPS - 1)]);
-    setDataState(previous);
-    persistDraft(previous, savedSnapshot);
-  }, [data, past, persistDraft, savedSnapshot]);
+    setPast((prevPast) => {
+      if (prevPast.length === 0) return prevPast;
+      const previous = prevPast[prevPast.length - 1];
+      const current = draftRef.current;
+      setFuture((prevFuture) => [current, ...prevFuture.slice(0, MAX_HISTORY_STEPS - 1)]);
+      draftRef.current = previous;
+      setDraftData(previous);
+      persistDraft(previous, savedSnapshotRef.current);
+      lastUndoPushRef.current = 0;
+      return prevPast.slice(0, -1);
+    });
+  }, [persistDraft]);
 
   const redo = useCallback(() => {
-    if (future.length === 0) return;
-    const [next, ...rest] = future;
-    setFuture(rest);
-    setPast((prevPast) => [...prevPast.slice(-(MAX_HISTORY_STEPS - 1)), data]);
-    setDataState(next);
-    persistDraft(next, savedSnapshot);
-  }, [data, future, persistDraft, savedSnapshot]);
+    setFuture((prevFuture) => {
+      if (prevFuture.length === 0) return prevFuture;
+      const [next, ...rest] = prevFuture;
+      const current = draftRef.current;
+      setPast((prevPast) => [...prevPast.slice(-(MAX_HISTORY_STEPS - 1)), current]);
+      draftRef.current = next;
+      setDraftData(next);
+      persistDraft(next, savedSnapshotRef.current);
+      lastUndoPushRef.current = 0;
+      return rest;
+    });
+  }, [persistDraft]);
 
   const updateGitHubConfig = useCallback((next: GitHubSyncConfig) => {
     saveGitHubSyncConfig(next);
@@ -279,6 +419,22 @@ export function usePortfolioStore(studioUnlocked = false) {
     setGithubConfig(loadGitHubSyncConfig());
   }, []);
 
+  const finalizeCommit = useCallback((committed: PortfolioData) => {
+    const cloned = clonePortfolioData(committed);
+    draftRef.current = cloned;
+    setPublishedData(cloned);
+    setDraftData(cloned);
+    setSavedSnapshot(clonePortfolioData(cloned));
+    setIsDirty(false);
+    setHasCloudConflict(false);
+    writeCloudCache(cloned);
+    try {
+      window.localStorage.removeItem(DRAFT_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
   const saveToProject = useCallback(async (): Promise<SaveResult> => {
     if (!IS_STUDIO_ENABLED) {
       return {
@@ -288,10 +444,12 @@ export function usePortfolioStore(studioUnlocked = false) {
       };
     }
 
+    const current = draftRef.current;
+
     if (IS_FIREBASE_CONFIGURED) {
       setIsSaving(true);
       try {
-        const fbRes = await savePortfolioToFirestore(data);
+        const fbRes = await savePortfolioToFirestore(current, savedSnapshotRef.current);
         if (!fbRes.ok) {
           return {
             ok: false,
@@ -299,18 +457,11 @@ export function usePortfolioStore(studioUnlocked = false) {
             message: fbRes.message,
           };
         }
-        const committed = {
-          ...clonePortfolioData(data),
+        finalizeCommit({
+          ...current,
+          ownerUid: fbRes.ownerUid ?? current.ownerUid,
           updatedAt: fbRes.updatedAt ?? new Date().toISOString(),
-        };
-        setDataState(committed);
-        setSavedSnapshot(committed);
-        setIsDirty(false);
-        try {
-          window.localStorage.removeItem(DRAFT_STORAGE_KEY);
-        } catch {
-          // Ignore storage errors
-        }
+        });
         return {
           ok: true,
           destination: 'firebase',
@@ -325,7 +476,7 @@ export function usePortfolioStore(studioUnlocked = false) {
       if (canPublishToGitHub) {
         setIsSaving(true);
         try {
-          const pubRes = await publishPortfolioToGitHub(githubConfig, data);
+          const pubRes = await publishPortfolioToGitHub(githubConfig, current);
           if (!pubRes.ok) {
             return {
               ok: false,
@@ -333,18 +484,10 @@ export function usePortfolioStore(studioUnlocked = false) {
               message: pubRes.message,
             };
           }
-          const committed = {
-            ...clonePortfolioData(data),
+          finalizeCommit({
+            ...current,
             updatedAt: pubRes.updatedAt ?? new Date().toISOString(),
-          };
-          setDataState(committed);
-          setSavedSnapshot(committed);
-          setIsDirty(false);
-          try {
-            window.localStorage.removeItem(DRAFT_STORAGE_KEY);
-          } catch {
-            // Ignore storage errors
-          }
+          });
           return {
             ok: true,
             destination: 'github',
@@ -356,7 +499,7 @@ export function usePortfolioStore(studioUnlocked = false) {
       }
 
       try {
-        window.localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(data));
+        window.localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(current));
       } catch {
         // Ignore storage error
       }
@@ -396,7 +539,7 @@ export function usePortfolioStore(studioUnlocked = false) {
       const response = await fetch('/__studio/save', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
+        body: JSON.stringify(current),
       });
       const result = (await response.json()) as {
         ok?: boolean;
@@ -413,13 +556,10 @@ export function usePortfolioStore(studioUnlocked = false) {
         };
       }
 
-      const committed = {
-        ...clonePortfolioData(data),
+      finalizeCommit({
+        ...current,
         updatedAt: result.updatedAt ?? new Date().toISOString(),
-      };
-      setDataState(committed);
-      setSavedSnapshot(committed);
-      setIsDirty(false);
+      });
       try {
         window.sessionStorage.removeItem(FLASH_STORAGE_KEY);
       } catch {
@@ -441,10 +581,10 @@ export function usePortfolioStore(studioUnlocked = false) {
     } finally {
       setIsSaving(false);
     }
-  }, [canPublishToGitHub, canSaveLocally, data, githubConfig]);
+  }, [canPublishToGitHub, canSaveLocally, finalizeCommit, githubConfig]);
 
   const exportJson = useCallback(() => {
-    const blob = new Blob([`${JSON.stringify(data, null, 2)}\n`], {
+    const blob = new Blob([`${JSON.stringify(draftRef.current, null, 2)}\n`], {
       type: 'application/json;charset=utf-8',
     });
     const url = URL.createObjectURL(blob);
@@ -455,10 +595,16 @@ export function usePortfolioStore(studioUnlocked = false) {
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-  }, [data]);
+  }, []);
 
   const importJson = useCallback(
     async (file: File): Promise<{ ok: boolean; message: string }> => {
+      if (file.size > 5 * 1024 * 1024) {
+        return {
+          ok: false,
+          message: 'Tệp JSON vượt quá giới hạn 5MB.',
+        };
+      }
       try {
         const text = await file.text();
         const parsed = JSON.parse(text) as unknown;
@@ -468,11 +614,11 @@ export function usePortfolioStore(studioUnlocked = false) {
             message: 'Tệp JSON không đúng cấu trúc portfolio.json của dự án.',
           };
         }
-        const normalized = normalizePortfolioData(parsed, savedSnapshot);
-        commitChange(normalized);
+        const normalized = normalizePortfolioData(parsed, savedSnapshotRef.current);
+        commitChange(normalized, true);
         return {
           ok: true,
-          message: 'Đã nhập dữ liệu từ tệp JSON. Bấm "Lưu vào dự án" để ghi cố định.',
+          message: 'Đã nhập dữ liệu từ tệp JSON. Bấm "Lưu lên Web" hoặc "Lưu" để ghi cố định.',
         };
       } catch {
         return {
@@ -481,31 +627,45 @@ export function usePortfolioStore(studioUnlocked = false) {
         };
       }
     },
-    [commitChange, savedSnapshot],
+    [commitChange],
   );
 
-  const resetToSaved = useCallback(() => {
-    const restored = clonePortfolioData(savedSnapshot);
-    commitChange(restored);
-  }, [commitChange, savedSnapshot]);
-
   const loadBlankProfile = useCallback(() => {
-    commitChange(createBlankPortfolioData(data.studioAccess));
-  }, [commitChange, data.studioAccess]);
+    commitChange(createBlankPortfolioData(draftRef.current.studioAccess), true);
+  }, [commitChange]);
 
   const restoreSampleData = useCallback(() => {
     const sample = getNormalizedBundled();
-    commitChange({
-      ...sample,
-      studioAccess: data.studioAccess ?? sample.studioAccess,
-    });
-  }, [commitChange, data.studioAccess]);
+    commitChange(
+      {
+        ...sample,
+        ownerUid: draftRef.current.ownerUid,
+        studioAccess: draftRef.current.studioAccess ?? sample.studioAccess,
+      },
+      true,
+    );
+  }, [commitChange]);
 
-  const effectiveMode: ThemeMode = visitorThemeOverride ?? data.appearance.mode;
+  const restoreRevision = useCallback(
+    (snapshot: PortfolioData) => {
+      const normalized = normalizePortfolioData(snapshot, savedSnapshotRef.current);
+      commitChange(
+        {
+          ...normalized,
+          ownerUid: draftRef.current.ownerUid ?? normalized.ownerUid,
+        },
+        true,
+      );
+    },
+    [commitChange],
+  );
+
+  const activeData = studioUnlocked ? draftData : publishedData;
+  const effectiveMode: ThemeMode = visitorThemeOverride ?? activeData.appearance.mode;
 
   const toggleVisitorTheme = useCallback(() => {
     setVisitorThemeOverride((prev) => {
-      const current = prev ?? data.appearance.mode;
+      const current = prev ?? activeData.appearance.mode;
       const next: ThemeMode = current === 'dark' ? 'light' : 'dark';
       try {
         window.localStorage.setItem(VISITOR_THEME_KEY, next);
@@ -514,14 +674,18 @@ export function usePortfolioStore(studioUnlocked = false) {
       }
       return next;
     });
-  }, [data.appearance.mode]);
+  }, [activeData.appearance.mode]);
 
   return {
-    data,
+    data: activeData,
+    publishedData,
     effectiveMode,
     isDirty,
     isSaving,
     isLoadingCloud,
+    hasCloudConflict,
+    acceptCloudVersion,
+    keepLocalDraft,
     assetRevision,
     isFirebaseEnabled: IS_FIREBASE_CONFIGURED,
     canSaveLocally,
@@ -531,16 +695,15 @@ export function usePortfolioStore(studioUnlocked = false) {
     canRedo: future.length > 0,
     undo,
     redo,
-    setData,
     updateData,
     updateGitHubConfig,
     disconnectGitHub,
     saveToProject,
     exportJson,
     importJson,
-    resetToSaved,
     loadBlankProfile,
     restoreSampleData,
+    restoreRevision,
     toggleVisitorTheme,
   };
 }

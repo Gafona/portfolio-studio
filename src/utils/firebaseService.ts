@@ -1,21 +1,23 @@
 import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import {
-  EmailAuthProvider,
-  getAuth,
-  onAuthStateChanged,
-  reauthenticateWithCredential,
-  signInWithEmailAndPassword,
-  signOut,
-  updatePassword,
-  type Auth,
-} from 'firebase/auth';
-import { doc, getDoc, getFirestore, setDoc, type Firestore } from 'firebase/firestore';
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  getFirestore,
+  query,
+  setDoc,
+  where,
+  type Firestore,
+} from 'firebase/firestore';
 import type { PortfolioData } from '../types/portfolio';
 import { createId, hasPreviewAsset, registerPreviewAsset } from './assets';
 import { normalizePortfolioData } from './normalize';
 
 const MAX_FIRESTORE_ASSET_LENGTH = 850000;
 const FIREBASE_ASSET_PREFIX = 'fb-asset://';
+const MAX_CLOUD_REVISIONS = 5;
 
 function getEnv(key: string): string {
   if (typeof import.meta === 'undefined') return '';
@@ -48,21 +50,25 @@ export function getFirebaseProjectId(): string {
   return FIREBASE_CONFIG.projectId;
 }
 
-interface FirebaseServices {
-  app: FirebaseApp;
-  auth: Auth;
-  db: Firestore;
+let cachedApp: FirebaseApp | null = null;
+let cachedDb: Firestore | null = null;
+
+function getFirebaseApp(): FirebaseApp {
+  if (cachedApp) return cachedApp;
+  cachedApp = getApps().length > 0 ? getApp() : initializeApp(FIREBASE_CONFIG);
+  return cachedApp;
 }
 
-let cachedServices: FirebaseServices | null = null;
+function getFirestoreDb(): Firestore {
+  if (cachedDb) return cachedDb;
+  cachedDb = getFirestore(getFirebaseApp());
+  return cachedDb;
+}
 
-function getFirebaseServices(): FirebaseServices {
-  if (cachedServices) return cachedServices;
-  const app = getApps().length > 0 ? getApp() : initializeApp(FIREBASE_CONFIG);
-  const auth = getAuth(app);
-  const db = getFirestore(app);
-  cachedServices = { app, auth, db };
-  return cachedServices;
+// Lazily load firebase/auth so public visitors on #/home don't pay auth SDK cost upfront
+async function getLazyAuth() {
+  const mod = await import('firebase/auth');
+  return { mod, auth: mod.getAuth(getFirebaseApp()) };
 }
 
 /**
@@ -125,8 +131,8 @@ export async function signInStudioWithFirebase(
     return { ok: false, message: 'Vui lòng nhập mật khẩu.' };
   }
   try {
-    const { auth } = getFirebaseServices();
-    await signInWithEmailAndPassword(auth, getStudioAuthEmail(), trimmed);
+    const { mod, auth } = await getLazyAuth();
+    await mod.signInWithEmailAndPassword(auth, getStudioAuthEmail(), trimmed);
     return { ok: true };
   } catch (err) {
     return { ok: false, message: mapFirebaseAuthError(err) };
@@ -136,8 +142,8 @@ export async function signInStudioWithFirebase(
 export async function signOutStudioFirebase(): Promise<void> {
   if (!IS_FIREBASE_CONFIGURED) return;
   try {
-    const { auth } = getFirebaseServices();
-    await signOut(auth);
+    const { mod, auth } = await getLazyAuth();
+    await mod.signOut(auth);
   } catch {
     // Ignore signout error
   }
@@ -147,10 +153,24 @@ export function subscribeFirebaseStudioAuth(onChange: (signedIn: boolean) => voi
   if (!IS_FIREBASE_CONFIGURED) {
     return () => {};
   }
-  const { auth } = getFirebaseServices();
-  return onAuthStateChanged(auth, (user) => {
-    onChange(Boolean(user));
-  });
+  let cancelled = false;
+  let unsubscribe: (() => void) | null = null;
+
+  void getLazyAuth()
+    .then(({ mod, auth }) => {
+      if (cancelled) return;
+      unsubscribe = mod.onAuthStateChanged(auth, (user) => {
+        onChange(Boolean(user));
+      });
+    })
+    .catch(() => {
+      // Ignore auth bootstrap failure on public views
+    });
+
+  return () => {
+    cancelled = true;
+    unsubscribe?.();
+  };
 }
 
 export async function changeFirebaseStudioPassword(
@@ -164,18 +184,18 @@ export async function changeFirebaseStudioPassword(
   if (trimmedNext.length < 6) {
     return { ok: false, message: 'Mật khẩu mới trên Firebase cần tối thiểu 6 ký tự.' };
   }
-  const { auth } = getFirebaseServices();
-  const user = auth.currentUser;
-  if (!user) {
-    return { ok: false, message: 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.' };
-  }
   try {
-    const cred = EmailAuthProvider.credential(
+    const { mod, auth } = await getLazyAuth();
+    const user = auth.currentUser;
+    if (!user) {
+      return { ok: false, message: 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.' };
+    }
+    const cred = mod.EmailAuthProvider.credential(
       user.email || getStudioAuthEmail(),
       currentPassword.trim(),
     );
-    await reauthenticateWithCredential(user, cred);
-    await updatePassword(user, trimmedNext);
+    await mod.reauthenticateWithCredential(user, cred);
+    await mod.updatePassword(user, trimmedNext);
     return { ok: true, message: 'Đã đổi mật khẩu Studio trên Firebase thành công!' };
   } catch (err) {
     return { ok: false, message: mapFirebaseAuthError(err) };
@@ -187,7 +207,7 @@ export async function loadPortfolioFromFirestore(
 ): Promise<PortfolioData | null> {
   if (!IS_FIREBASE_CONFIGURED) return null;
   try {
-    const { db } = getFirebaseServices();
+    const db = getFirestoreDb();
     const snap = await getDoc(doc(db, 'site', 'portfolio'));
     if (!snap.exists()) return null;
     return normalizePortfolioData(snap.data(), fallback);
@@ -196,34 +216,146 @@ export async function loadPortfolioFromFirestore(
   }
 }
 
+export interface CloudRevisionItem {
+  id: string;
+  createdAt: string;
+  label: string;
+  snapshot: PortfolioData;
+}
+
+async function recordCloudRevision(
+  ownerUid: string,
+  previousSnapshot: PortfolioData,
+  fallback: PortfolioData,
+): Promise<void> {
+  const db = getFirestoreDb();
+  const revId = `rev-${Date.now()}`;
+  const cleanSnapshot = stripUndefinedDeep(previousSnapshot);
+  await setDoc(doc(db, 'revisions', revId), {
+    ownerUid,
+    createdAt: new Date().toISOString(),
+    label: (previousSnapshot.profile?.fullName || fallback.profile.fullName || 'Bản lưu').slice(
+      0,
+      120,
+    ),
+    snapshot: cleanSnapshot,
+  });
+
+  // Prune older revisions beyond MAX_CLOUD_REVISIONS (sorted client-side, no composite index needed)
+  const snap = await getDocs(
+    query(collection(db, 'revisions'), where('ownerUid', '==', ownerUid)),
+  );
+  const docs = snap.docs
+    .map((d) => ({
+      id: d.id,
+      createdAt: String((d.data() as { createdAt?: unknown }).createdAt ?? ''),
+    }))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  if (docs.length > MAX_CLOUD_REVISIONS) {
+    await Promise.allSettled(
+      docs.slice(MAX_CLOUD_REVISIONS).map((item) => deleteDoc(doc(db, 'revisions', item.id))),
+    );
+  }
+}
+
+export async function listCloudRevisions(fallback: PortfolioData): Promise<CloudRevisionItem[]> {
+  if (!IS_FIREBASE_CONFIGURED) return [];
+  try {
+    const { auth } = await getLazyAuth();
+    const user = auth.currentUser;
+    if (!user) return [];
+    const db = getFirestoreDb();
+    const snap = await getDocs(
+      query(collection(db, 'revisions'), where('ownerUid', '==', user.uid)),
+    );
+    return snap.docs
+      .map((d) => {
+        const raw = d.data() as { createdAt?: unknown; label?: unknown; snapshot?: unknown };
+        return {
+          id: d.id,
+          createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : '',
+          label: typeof raw.label === 'string' ? raw.label : 'Bản sao lưu',
+          snapshot: normalizePortfolioData(raw.snapshot, fallback),
+        };
+      })
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  } catch {
+    return [];
+  }
+}
+
+async function cleanupOrphanedAssets(
+  previousSnapshot: PortfolioData,
+  nextPayload: PortfolioData,
+): Promise<number> {
+  const prevIds = extractFirebaseAssetIds(previousSnapshot);
+  const nextSet = new Set(extractFirebaseAssetIds(nextPayload));
+  const orphaned = prevIds.filter((id) => !nextSet.has(id));
+  if (orphaned.length === 0) return 0;
+
+  const db = getFirestoreDb();
+  const results = await Promise.allSettled(
+    orphaned.map((id) => deleteDoc(doc(db, 'assets', id))),
+  );
+  orphaned.forEach((id) => missingOrFailedAssetIds.delete(id));
+  return results.filter((r) => r.status === 'fulfilled').length;
+}
+
 export async function savePortfolioToFirestore(
   data: PortfolioData,
-): Promise<{ ok: boolean; updatedAt?: string; message: string }> {
+  previousSnapshot?: PortfolioData | null,
+): Promise<{
+  ok: boolean;
+  updatedAt?: string;
+  ownerUid?: string;
+  cleanedAssets?: number;
+  message: string;
+}> {
   if (!IS_FIREBASE_CONFIGURED) {
     return { ok: false, message: 'Firebase chưa được cấu hình.' };
   }
-  const { auth, db } = getFirebaseServices();
-  if (!auth.currentUser) {
+  const { auth } = await getLazyAuth();
+  const user = auth.currentUser;
+  if (!user) {
     return {
       ok: false,
       message: 'Phiên chỉnh sửa đã hết hạn. Vui lòng đăng nhập lại bằng mật khẩu Studio.',
     };
   }
 
+  const db = getFirestoreDb();
   const updatedAt = new Date().toISOString();
   const rawPayload: PortfolioData = {
     ...data,
+    ownerUid: user.uid,
     version: Math.trunc(data.version || 7),
     updatedAt,
   };
   const cleanPayload = stripUndefinedDeep(rawPayload);
 
   try {
+    // Save rolling backup revision before overwriting (best-effort)
+    if (previousSnapshot && previousSnapshot.updatedAt) {
+      await recordCloudRevision(user.uid, previousSnapshot, data).catch(() => {});
+    }
+
     await setDoc(doc(db, 'site', 'portfolio'), cleanPayload);
+
+    let cleanedAssets = 0;
+    if (previousSnapshot) {
+      cleanedAssets = await cleanupOrphanedAssets(previousSnapshot, cleanPayload).catch(() => 0);
+    }
+
     return {
       ok: true,
       updatedAt,
-      message: 'Đã lưu & cập nhật trực tiếp lên trang web!',
+      ownerUid: user.uid,
+      cleanedAssets,
+      message:
+        cleanedAssets > 0
+          ? `Đã lưu lên web & tự dọn ${cleanedAssets} ảnh cũ không còn dùng!`
+          : 'Đã lưu & cập nhật trực tiếp lên trang web!',
     };
   } catch (err) {
     const code =
@@ -233,7 +365,7 @@ export async function savePortfolioToFirestore(
     if (code === 'permission-denied') {
       return {
         ok: false,
-        message: 'Không có quyền ghi vào Firestore (kiểm tra Security Rules hoặc đăng nhập lại).',
+        message: 'Không có quyền ghi vào Firestore (kiểm tra tài khoản chủ sở hữu hoặc đăng nhập lại).',
       };
     }
     return {
@@ -244,9 +376,7 @@ export async function savePortfolioToFirestore(
 }
 
 function parseImageDataUrl(dataUrl: string): { contentType: string; base64Len: number } | null {
-  const match = dataUrl.match(
-    /^data:(image\/(?:png|jpeg|jpg|webp|gif|svg\+xml));base64,([A-Za-z0-9+/=]+)$/,
-  );
+  const match = dataUrl.match(/^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=]+)$/);
   if (!match) return null;
   return { contentType: match[1].toLowerCase(), base64Len: dataUrl.length };
 }
@@ -266,13 +396,10 @@ export async function compressImageForFirestore(
 ): Promise<{ dataUrl: string; contentType: string; sizeBytes: number }> {
   const parsed = parseImageDataUrl(dataUrl);
   if (!parsed) {
-    throw new Error('Định dạng ảnh không hợp lệ (hỗ trợ PNG, JPG, WEBP, GIF, SVG).');
+    throw new Error('Định dạng ảnh không hợp lệ (chỉ hỗ trợ PNG, JPG, WEBP, GIF).');
   }
 
-  if (dataUrl.length <= 450000 || parsed.contentType === 'image/svg+xml') {
-    if (dataUrl.length > MAX_FIRESTORE_ASSET_LENGTH) {
-      throw new Error('Ảnh SVG quá lớn (giới hạn 850KB).');
-    }
+  if (dataUrl.length <= 450000) {
     return {
       dataUrl,
       contentType: parsed.contentType,
@@ -312,11 +439,13 @@ export async function compressImageForFirestore(
     const candidate = canvas.toDataURL(step.mime, step.quality);
     if (candidate.startsWith('data:image/') && candidate.length <= MAX_FIRESTORE_ASSET_LENGTH) {
       const candidateParsed = parseImageDataUrl(candidate);
-      return {
-        dataUrl: candidate,
-        contentType: candidateParsed?.contentType ?? step.mime,
-        sizeBytes: candidate.length,
-      };
+      if (candidateParsed) {
+        return {
+          dataUrl: candidate,
+          contentType: candidateParsed.contentType,
+          sizeBytes: candidate.length,
+        };
+      }
     }
   }
 
@@ -330,13 +459,14 @@ export async function uploadAssetToFirestore(
   if (!IS_FIREBASE_CONFIGURED) {
     return { ok: false, error: 'Firebase chưa được cấu hình.' };
   }
-  const { auth, db } = getFirebaseServices();
+  const { auth } = await getLazyAuth();
   const user = auth.currentUser;
   if (!user) {
     return { ok: false, error: 'Vui lòng mở khóa Studio trước khi tải ảnh lên.' };
   }
 
   try {
+    const db = getFirestoreDb();
     const compressed = await compressImageForFirestore(dataUrl);
     const assetId = createId('ast');
     await setDoc(doc(db, 'assets', assetId), {
@@ -349,6 +479,7 @@ export async function uploadAssetToFirestore(
     });
     const refPath = `${FIREBASE_ASSET_PREFIX}${assetId}`;
     registerPreviewAsset(refPath, compressed.dataUrl);
+    missingOrFailedAssetIds.delete(assetId);
     return { ok: true, path: refPath };
   } catch (err) {
     return {
@@ -383,29 +514,51 @@ export function extractFirebaseAssetIds(data: unknown): string[] {
   return Array.from(found);
 }
 
+const missingOrFailedAssetIds = new Set<string>();
+const inFlightAssets = new Map<string, Promise<boolean>>();
+
 export async function hydrateFirebaseAssets(data: PortfolioData): Promise<number> {
   if (!IS_FIREBASE_CONFIGURED) return 0;
   const ids = extractFirebaseAssetIds(data).filter(
-    (id) => !hasPreviewAsset(`${FIREBASE_ASSET_PREFIX}${id}`),
+    (id) =>
+      !hasPreviewAsset(`${FIREBASE_ASSET_PREFIX}${id}`) && !missingOrFailedAssetIds.has(id),
   );
   if (ids.length === 0) return 0;
 
-  const { db } = getFirebaseServices();
+  const db = getFirestoreDb();
   let hydrated = 0;
 
   await Promise.all(
     ids.map(async (id) => {
-      try {
-        const snap = await getDoc(doc(db, 'assets', id));
-        if (!snap.exists()) return;
-        const payload = snap.data() as { dataUrl?: unknown };
-        if (typeof payload.dataUrl === 'string' && payload.dataUrl.startsWith('data:image/')) {
-          registerPreviewAsset(`${FIREBASE_ASSET_PREFIX}${id}`, payload.dataUrl);
-          hydrated += 1;
-        }
-      } catch {
-        // Ignore single missing asset read error
+      let pending = inFlightAssets.get(id);
+      if (!pending) {
+        pending = (async () => {
+          try {
+            const snap = await getDoc(doc(db, 'assets', id));
+            if (!snap.exists()) {
+              missingOrFailedAssetIds.add(id);
+              return false;
+            }
+            const payload = snap.data() as { dataUrl?: unknown };
+            if (
+              typeof payload.dataUrl === 'string' &&
+              /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,/i.test(payload.dataUrl)
+            ) {
+              registerPreviewAsset(`${FIREBASE_ASSET_PREFIX}${id}`, payload.dataUrl);
+              return true;
+            }
+            missingOrFailedAssetIds.add(id);
+            return false;
+          } catch {
+            missingOrFailedAssetIds.add(id);
+            return false;
+          } finally {
+            inFlightAssets.delete(id);
+          }
+        })();
+        inFlightAssets.set(id, pending);
       }
+      if (await pending) hydrated += 1;
     }),
   );
 

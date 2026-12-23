@@ -300,6 +300,44 @@ export function HomePage({
   const selectedEntry =
     selectedIndex !== null ? filteredEntries[selectedIndex] ?? null : null;
 
+  // Deep-link open modal item with URL hash (#/home?item=<entryId>) so sharing & Back button work
+  useEffect(() => {
+    if (insideStudio) return;
+    const syncFromHash = () => {
+      const hash = window.location.hash;
+      const qIdx = hash.indexOf('?');
+      if (qIdx === -1) {
+        setSelectedIndex(null);
+        return;
+      }
+      const params = new URLSearchParams(hash.slice(qIdx + 1));
+      const itemId = params.get('item');
+      if (!itemId) {
+        setSelectedIndex(null);
+        return;
+      }
+      const found = filteredEntries.findIndex((e) => e.id === itemId);
+      setSelectedIndex(found >= 0 ? found : null);
+    };
+    syncFromHash();
+    window.addEventListener('hashchange', syncFromHash);
+    return () => window.removeEventListener('hashchange', syncFromHash);
+  }, [filteredEntries, insideStudio]);
+
+  const selectEntryAtIndex = (nextIdx: number | null) => {
+    setSelectedIndex(nextIdx);
+    if (insideStudio || typeof window === 'undefined') return;
+    const entry = nextIdx !== null ? filteredEntries[nextIdx] : null;
+    const targetHash = entry ? `#/home?item=${encodeURIComponent(entry.id)}` : '#/home';
+    if (window.location.hash !== targetHash) {
+      if (entry && !window.location.hash.includes('?item=')) {
+        window.history.pushState(null, '', targetHash);
+      } else {
+        window.history.replaceState(null, '', targetHash);
+      }
+    }
+  };
+
   const scrollToTimeline = () => {
     document
       .getElementById('portfolio-timeline')
@@ -379,7 +417,7 @@ export function HomePage({
             target="_blank"
             rel="noreferrer"
             className={`inline-flex items-center gap-1.5 font-medium transition ${
-              isLightTextHero ? 'hover:text-white' : 'hover:text-accent'
+              isLightTextHero ? 'hover:text-white' : 'hover:text-[var(--accent-text,var(--accent))]'
             }`}
           >
             <Icon className="h-3.5 w-3.5" />
@@ -548,10 +586,13 @@ export function HomePage({
 
   const renderSectionByKey = (key: HomeSectionKey): ReactNode => {
     if (key === 'highlights') {
-      if (!appearance.homeSections.showHighlights || profile.highlights.length === 0) {
+      const validHighlights = profile.highlights.filter(
+        (h) => h.value.trim() !== '' && h.label.trim() !== '',
+      );
+      if (!appearance.homeSections.showHighlights || validHighlights.length === 0) {
         return null;
       }
-      const highlightCount = profile.highlights.length;
+      const highlightCount = validHighlights.length;
       const highlightGridCols =
         highlightCount === 1
           ? 'grid-cols-1'
@@ -570,7 +611,7 @@ export function HomePage({
           <section
             className={`surface-glass radius-card grid divide-y divide-[var(--border-subtle)] border border-token ${highlightGridCols}`}
           >
-            {profile.highlights.map((item) => (
+            {validHighlights.map((item) => (
               <div
                 key={item.id}
                 className={`px-6 py-5 ${
@@ -702,13 +743,20 @@ export function HomePage({
                   <input
                     type="text"
                     autoFocus
+                    aria-label="Tìm kiếm dự án, thành tích, kinh nghiệm"
                     value={query}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        setQuery('');
+                        setSearchOpen(false);
+                      }
+                    }}
                     onChange={(e) => {
                       setQuery(e.target.value);
-                      setSelectedIndex(null);
+                      selectEntryAtIndex(null);
                     }}
-                    placeholder="Tìm kiếm..."
-                    className="w-40 rounded-full border border-token bg-[var(--bg-surface)] py-1 pr-7 pl-8 text-xs ink-primary outline-none focus:border-[var(--accent)] sm:w-48"
+                    placeholder="Tìm kiếm…"
+                    className="w-40 rounded-full border border-token bg-[var(--bg-surface)] py-1 pr-7 pl-8 text-xs ink-primary outline-none focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent-soft)] sm:w-48"
                   />
                   <button
                     type="button"
@@ -742,7 +790,9 @@ export function HomePage({
               title={entries.length === 0 ? 'Chưa có mục nào hiển thị' : 'Không tìm thấy dấu mốc phù hợp'}
               subtitle={
                 entries.length === 0
-                  ? 'Mở Local Studio để thêm dự án, thành tích mới hoặc bật "Hiện ở Portfolio".'
+                  ? insideStudio
+                    ? 'Thêm dự án, thành tích mới hoặc bật "Hiện ở Portfolio" ở cột bên trái.'
+                    : 'Các dự án, thành tích & dấu mốc tiêu biểu đang được cập nhật.'
                   : 'Thử xóa từ khóa tìm kiếm hoặc chuyển sang tab "Tất cả" để xem lại toàn bộ.'
               }
             />
@@ -841,7 +891,7 @@ export function HomePage({
                             >
                               <TimelineCard
                                 entry={entry}
-                                onSelect={() => setSelectedIndex(flatIndex)}
+                                onSelect={() => selectEntryAtIndex(flatIndex)}
                               />
                             </EditableRegion>
                           </div>
@@ -908,7 +958,7 @@ export function HomePage({
                         >
                           <TimelineCard
                             entry={entry}
-                            onSelect={() => setSelectedIndex(flatIndex)}
+                            onSelect={() => selectEntryAtIndex(flatIndex)}
                           />
                         </EditableRegion>
                       </div>
@@ -1095,7 +1145,7 @@ export function HomePage({
           onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
           aria-label="Lên đầu trang"
           title="Lên đầu trang"
-          className="no-print sky-btn-glass fixed right-5 bottom-5 z-30 inline-flex h-10 w-10 items-center justify-center rounded-full"
+          className="no-print sky-btn-glass fixed right-5 bottom-16 z-30 inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full"
         >
           <ArrowUp className="h-4 w-4" />
         </button>
@@ -1103,15 +1153,15 @@ export function HomePage({
 
       <PortfolioDetailModal
         target={selectedEntry?.raw ?? null}
-        onClose={() => setSelectedIndex(null)}
+        onClose={() => selectEntryAtIndex(null)}
         onPrev={
           selectedIndex !== null && selectedIndex > 0
-            ? () => setSelectedIndex(selectedIndex - 1)
+            ? () => selectEntryAtIndex(selectedIndex - 1)
             : undefined
         }
         onNext={
           selectedIndex !== null && selectedIndex < filteredEntries.length - 1
-            ? () => setSelectedIndex(selectedIndex + 1)
+            ? () => selectEntryAtIndex(selectedIndex + 1)
             : undefined
         }
         positionLabel={
@@ -1186,6 +1236,8 @@ function TimelineCard({
           <img
             src={image}
             alt={entry.title}
+            loading="lazy"
+            decoding="async"
             className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
           />
         </div>

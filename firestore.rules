@@ -9,6 +9,7 @@ rules_version = '2';
 // Collection: site
 // Document ID: portfolio (single public portfolio document)
 // Fields:
+//   - ownerUid: string (required, immutable once set, 1..128 chars) - Firebase Auth UID of portfolio owner
 //   - profile: map (required, <= 100 keys) - public portfolio owner profile & contact info
 //   - appearance: map (required, <= 100 keys) - theme, layout, backdrop, CV & sticker settings
 //   - version: int (required, 0..10000) - schema version integer
@@ -24,11 +25,19 @@ rules_version = '2';
 // Document ID: {assetId} (referenced in portfolio data as fb-asset://<assetId>)
 // Fields:
 //   - ownerUid: string (required, immutable, 1..128 chars) - Firebase Auth UID of uploader
-//   - dataUrl: string (required, 1..900000 chars) - compressed base64 image Data URL
-//   - contentType: string (required, 1..64 chars, matches '^image/.*') - image MIME type
-//   - sizeBytes: int (required, 1..900000) - payload byte/char length under 1 MiB doc limit
+//   - dataUrl: string (required, 1..900000 chars, raster base64 only) - compressed image Data URL (no SVG)
+//   - contentType: string (required, 1..64 chars, matches '^image/(png|jpeg|jpg|webp|gif)$') - raster MIME type
+//   - sizeBytes: int (required, 1..900000, equals dataUrl.size()) - payload length under 1 MiB doc limit
 //   - updatedAt: string (required, 1..64 chars) - ISO 8601 upload timestamp string
 //   - filename: string (optional, 1..255 chars) - original image filename
+//
+// Collection: revisions
+// Document ID: {revisionId} (rolling Cloud Version History snapshots for Studio rollback)
+// Fields:
+//   - ownerUid: string (required, immutable, 1..128 chars) - Firebase Auth UID of portfolio owner
+//   - createdAt: string (required, 1..64 chars) - ISO 8601 snapshot timestamp string
+//   - label: string (optional, 1..120 chars) - human-readable revision label
+//   - snapshot: map (required, <= 15 keys) - serialized portfolio snapshot for rollback
 //
 // ===============================================================
 
@@ -51,7 +60,17 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
-    // Check if the authenticated user owns the existing asset document.
+    // Check if the authenticated user is the portfolio admin (matches /site/portfolio.ownerUid,
+    // or allows bootstrap when the portfolio doc does not exist yet or lacks legacy ownerUid).
+    function isPortfolioAdmin() {
+      return isAuthenticated() && (
+        !exists(/databases/$(database)/documents/site/portfolio) ||
+        !('ownerUid' in get(/databases/$(database)/documents/site/portfolio).data) ||
+        get(/databases/$(database)/documents/site/portfolio).data.ownerUid == request.auth.uid
+      );
+    }
+
+    // Check if the authenticated user owns the existing asset or revision document.
     function isAssetOwner() {
       return resource != null &&
              'ownerUid' in resource.data &&
@@ -96,8 +115,9 @@ service cloud.firestore {
     // Validate the single /site/portfolio document without over-constraining
     // optional nested properties inside profile or appearance maps.
     function isValidPortfolio(data) {
-      return hasRequiredFields(['profile', 'appearance', 'version', 'updatedAt']) &&
+      return hasRequiredFields(['ownerUid', 'profile', 'appearance', 'version', 'updatedAt']) &&
              hasOnlyAllowedFields([
+               'ownerUid',
                'version',
                'updatedAt',
                'profile',
@@ -109,6 +129,7 @@ service cloud.firestore {
                'appearance',
                'studioAccess'
              ]) &&
+             validStringLength(data.ownerUid, 1, 128) &&
              data.profile is map &&
              data.profile.size() <= 100 &&
              data.appearance is map &&
@@ -125,7 +146,10 @@ service cloud.firestore {
              (!('studioAccess' in data) || (data.studioAccess is map && data.studioAccess.size() <= 5));
     }
 
-    // Validate compressed Spark-free image asset documents in /assets/{assetId}.
+    // Validate compressed Spark-free raster image asset documents in /assets/{assetId}.
+    // Explicitly blocks SVG uploads (image/svg+xml) to prevent stored XSS.
+    // Note: Firestore RE2 matches() anchors the full string; matching against
+    // data.contentType enforces both the raster allowlist and MIME prefix consistency.
     function isValidAsset(data) {
       return hasRequiredFields([
                'ownerUid',
@@ -145,12 +169,25 @@ service cloud.firestore {
              validStringLength(data.ownerUid, 1, 128) &&
              validStringLength(data.dataUrl, 1, 900000) &&
              validStringLength(data.contentType, 1, 64) &&
-             data.contentType.matches('^image/.*') &&
+             data.contentType.matches('^image/(png|jpeg|jpg|webp|gif)$') &&
+             data.dataUrl.matches('^data:' + data.contentType + ';base64,[A-Za-z0-9+/=]+$') &&
              data.sizeBytes is int &&
              data.sizeBytes > 0 &&
              data.sizeBytes <= 900000 &&
+             data.sizeBytes == data.dataUrl.size() &&
              validStringLength(data.updatedAt, 1, 64) &&
              (!('filename' in data) || validStringLength(data.filename, 1, 255));
+    }
+
+    // Validate rolling Cloud Version History snapshots in /revisions/{revisionId}.
+    function isValidRevision(data) {
+      return hasRequiredFields(['ownerUid', 'createdAt', 'snapshot']) &&
+             hasOnlyAllowedFields(['ownerUid', 'createdAt', 'label', 'snapshot']) &&
+             validStringLength(data.ownerUid, 1, 128) &&
+             validStringLength(data.createdAt, 1, 64) &&
+             (!('label' in data) || validStringLength(data.label, 1, 120)) &&
+             data.snapshot is map &&
+             data.snapshot.size() <= 15;
     }
 
     // ===============================================================
@@ -159,11 +196,18 @@ service cloud.firestore {
 
     // 1. Single public portfolio document (/site/portfolio)
     //    Public single-document get only; collection listing and deletion denied.
+    //    Legacy documents without ownerUid may be stamped with the caller's UID
+    //    on first update, after which ownerUid is permanently locked to that UID.
     match /site/portfolio {
       allow get: if true;
       allow list: if false;
-      allow create, update: if isAuthenticated() &&
-                               isValidPortfolio(request.resource.data);
+      allow create: if isAuthenticated() &&
+                       request.resource.data.ownerUid == request.auth.uid &&
+                       isValidPortfolio(request.resource.data);
+      allow update: if isAuthenticated() &&
+                       (!('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid) &&
+                       request.resource.data.ownerUid == request.auth.uid &&
+                       isValidPortfolio(request.resource.data);
       allow delete: if false;
     }
 
@@ -173,7 +217,7 @@ service cloud.firestore {
     match /assets/{assetId} {
       allow get: if true;
       allow list: if false;
-      allow create: if isAuthenticated() &&
+      allow create: if isPortfolioAdmin() &&
                        ownerUidUnchanged() &&
                        isValidAsset(request.resource.data);
       allow update: if isAssetOwner() &&
@@ -182,7 +226,18 @@ service cloud.firestore {
       allow delete: if isAssetOwner();
     }
 
-    // 3. Default deny on all other paths
+    // 3. Rolling Cloud Version History snapshots (/revisions/{revisionId})
+    //    Private to the portfolio owner; client list queries must filter by
+    //    where('ownerUid', '==', auth.currentUser.uid). Revisions are immutable.
+    match /revisions/{revisionId} {
+      allow get, list, delete: if isAssetOwner();
+      allow create: if isPortfolioAdmin() &&
+                       ownerUidUnchanged() &&
+                       isValidRevision(request.resource.data);
+      allow update: if false;
+    }
+
+    // 4. Default deny on all other paths
     match /{document=**} {
       allow read, write: if false;
     }

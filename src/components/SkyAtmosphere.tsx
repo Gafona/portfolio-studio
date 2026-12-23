@@ -58,6 +58,8 @@ export function SkyAtmosphere({
         <img
           src={imageUrl}
           alt=""
+          decoding="async"
+          fetchPriority="high"
           className={`h-full w-full object-cover ${positionClass}`}
           style={
             asset.blur > 0
@@ -111,6 +113,8 @@ export function SkyAtmosphere({
         <img
           src={imageUrl}
           alt=""
+          decoding="async"
+          fetchPriority="high"
           className={`h-full w-full object-cover ${positionClass}`}
           style={
             asset.isCustom && asset.blur > 0
@@ -361,24 +365,21 @@ export function SkyAtmosphere({
             />
           </svg>
 
-          {/* Subtle Lower Page Ambient Cloud Echo */}
+          {/* Subtle Lower Page Ambient Glow (zero extra image download) */}
           <div
-            className={`absolute inset-x-0 bottom-0 h-[440px] ${
-              isDarkMode ? 'opacity-[0.18]' : 'opacity-[0.10]'
+            className={`absolute inset-x-0 bottom-0 h-[360px] ${
+              isDarkMode ? 'opacity-[0.22]' : 'opacity-[0.35]'
             }`}
             style={{
-              WebkitMaskImage:
-                'linear-gradient(to top, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.4) 55%, transparent 100%)',
-              maskImage:
-                'linear-gradient(to top, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.4) 55%, transparent 100%)',
+              background: isForest
+                ? isDarkMode
+                  ? 'radial-gradient(ellipse at 50% 100%, rgba(21, 128, 61, 0.35), transparent 72%)'
+                  : 'radial-gradient(ellipse at 50% 100%, rgba(167, 243, 208, 0.45), transparent 70%)'
+                : isDarkMode
+                  ? 'radial-gradient(ellipse at 50% 100%, rgba(30, 64, 175, 0.32), transparent 72%)'
+                  : 'radial-gradient(ellipse at 50% 100%, rgba(186, 230, 253, 0.45), transparent 70%)',
             }}
-          >
-            <img
-              src={imageUrl}
-              alt=""
-              className="h-full w-full object-cover object-bottom"
-            />
-          </div>
+          />
         </>
       )}
     </div>

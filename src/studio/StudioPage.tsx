@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   Award,
   Briefcase,
@@ -44,6 +45,9 @@ interface StudioPageProps {
   data: PortfolioData;
   isDirty: boolean;
   isSaving: boolean;
+  hasCloudConflict?: boolean;
+  onAcceptCloudVersion?: () => void;
+  onKeepLocalDraft?: () => void;
   assetRevision?: number;
   isFirebaseEnabled?: boolean;
   canSaveLocally: boolean;
@@ -61,6 +65,7 @@ interface StudioPageProps {
   onImportJson: (file: File) => Promise<{ ok: boolean; message: string }>;
   onLoadBlankProfile: () => void;
   onRestoreSampleData: () => void;
+  onRestoreRevision?: (snapshot: PortfolioData) => void;
   onLockStudio?: () => void;
   onNavigate: (route: RouteView) => void;
   onNotify: (
@@ -139,6 +144,9 @@ export default function StudioPage({
   data,
   isDirty,
   isSaving,
+  hasCloudConflict = false,
+  onAcceptCloudVersion,
+  onKeepLocalDraft,
   assetRevision = 0,
   isFirebaseEnabled = false,
   canSaveLocally,
@@ -156,6 +164,7 @@ export default function StudioPage({
   onImportJson,
   onLoadBlankProfile,
   onRestoreSampleData,
+  onRestoreRevision,
   onLockStudio,
   onNavigate,
   onNotify,
@@ -506,6 +515,12 @@ export default function StudioPage({
             <Redo2 className="h-4 w-4" />
           </button>
 
+          {isDirty && (
+            <span className="hidden items-center rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800 sm:inline-flex">
+              Chưa lưu
+            </span>
+          )}
+
           <button
             type="button"
             disabled={isSaving}
@@ -560,6 +575,42 @@ export default function StudioPage({
           )}
         </div>
       </header>
+
+      {/* Cloud Conflict Resolution Banner */}
+      {hasCloudConflict && (
+        <div
+          role="alert"
+          className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-950"
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+            <span>
+              <strong>Phát hiện bản mới hơn trên Web (Firebase).</strong> Chọn phiên bản bạn muốn
+              tiếp tục chỉnh sửa để tránh ghi đè ngoài ý muốn.
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            {onAcceptCloudVersion && (
+              <button
+                type="button"
+                onClick={onAcceptCloudVersion}
+                className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-amber-700"
+              >
+                Tải bản mới nhất từ Web
+              </button>
+            )}
+            {onKeepLocalDraft && (
+              <button
+                type="button"
+                onClick={onKeepLocalDraft}
+                className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 transition hover:bg-amber-100"
+              >
+                Giữ bản nháp này
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* 3-Zone Workspace Body */}
       <div className="relative flex flex-1 overflow-hidden">
@@ -725,6 +776,7 @@ export default function StudioPage({
                   onImportJson={onImportJson}
                   onLoadBlankProfile={onLoadBlankProfile}
                   onRestoreSampleData={onRestoreSampleData}
+                  onRestoreRevision={onRestoreRevision}
                   onLockStudio={onLockStudio}
                   onJumpSection={handleSelectSection}
                   onNotify={onNotify}

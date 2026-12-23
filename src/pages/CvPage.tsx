@@ -12,7 +12,7 @@ import type {
   ThemeMode,
 } from '../types/portfolio';
 import { normalizeExternalUrl, resolveAssetUrl } from '../utils/assets';
-import { getSkyBackdropAsset } from '../utils/theme';
+import { ensureReadableAccentText, getSkyBackdropAsset } from '../utils/theme';
 
 interface CvPageProps {
   data: PortfolioData;
@@ -34,7 +34,7 @@ const TEMPLATE_NAME: Record<PortfolioData['appearance']['cvSettings']['template'
   executive: 'Executive Thụy Sĩ',
 };
 
-const A4_PAGE_HEIGHT_PX = 1122; // 297mm @ 96dpi
+const A4_PRINTABLE_HEIGHT_PX = 1046; // 277mm @ 96dpi (297mm minus 2×10mm @page margins)
 
 export function CvPage({
   data,
@@ -61,8 +61,11 @@ export function CvPage({
     if (!el || typeof ResizeObserver === 'undefined') return;
 
     const measure = () => {
-      const height = el.getBoundingClientRect().height;
-      setEstimatedPages(Math.max(1, Math.ceil((height - 24) / A4_PAGE_HEIGHT_PX)));
+      const rect = el.getBoundingClientRect();
+      // Normalize wrapped narrow-mobile heights toward A4 width (~794px)
+      const widthRatio = rect.width > 0 && rect.width < 700 ? rect.width / 794 : 1;
+      const estimatedA4Height = rect.height * Math.max(0.55, widthRatio);
+      setEstimatedPages(Math.max(1, Math.ceil((estimatedA4Height - 20) / A4_PRINTABLE_HEIGHT_PX)));
     };
 
     measure();
@@ -78,7 +81,9 @@ export function CvPage({
   const cvSkills = skills.filter((s) => s.showInCV);
 
   const avatarSrc = resolveAssetUrl(profile.avatarUrl);
-  const accentHeadingColor = cvSettings.accentOnCV ? 'var(--accent)' : '#18181b';
+  const accentHeadingColor = cvSettings.accentOnCV
+    ? ensureReadableAccentText(appearance.accentColor, 'light', '#FFFFFF', '#18181B')
+    : '#18181B';
   const compact = cvSettings.compactMode;
   const scaleClass = FONT_SCALE_CLASS[cvSettings.fontScale ?? 'md'];
   const sectionOrder = cvSettings.sectionOrder ?? [
@@ -137,24 +142,33 @@ export function CvPage({
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={handlePrint}
-            className={`radius-btn inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold shadow-sm transition hover:opacity-90 sm:text-sm ${
-              isLightTextHeader ? 'bg-white text-[#0C1F3C]' : 'bg-accent'
-            }`}
-          >
-            <Printer className="h-4 w-4" />
-            <span>Tải PDF / In</span>
-          </button>
+          <div className="flex flex-col items-end gap-1">
+            <button
+              type="button"
+              onClick={handlePrint}
+              className={`radius-btn inline-flex cursor-pointer items-center gap-2 px-4 py-2 text-xs font-semibold shadow-sm transition hover:opacity-90 sm:text-sm ${
+                isLightTextHeader ? 'bg-white text-[#0C1F3C]' : 'bg-accent'
+              }`}
+            >
+              <Printer className="h-4 w-4" />
+              <span>Tải PDF / In</span>
+            </button>
+            <span
+              className={`hidden text-[10px] sm:inline ${
+                isLightTextHeader ? 'text-white/75' : 'ink-muted'
+              }`}
+            >
+              Mẹo: bỏ chọn &ldquo;Headers and footers&rdquo; để PDF đẹp hơn
+            </span>
+          </div>
         </div>
 
       {/* A4 Paper Surface */}
       <article
         ref={sheetRef}
-        className={`cv-sheet mx-auto w-full max-w-[210mm] rounded-xl border border-zinc-200 bg-white text-zinc-900 shadow-lg ${
+        className={`cv-sheet mx-auto w-full max-w-[210mm] rounded-xl border border-zinc-200 bg-white text-zinc-900 shadow-lg print:min-h-[297mm] ${
           compact ? 'p-7 sm:p-9' : 'p-8 sm:p-11'
-        } ${scaleClass} min-h-[297mm]`}
+        } ${scaleClass}`}
       >
         {cvSettings.template === 'modern-split' ? (
           <ModernSplitCv
@@ -226,7 +240,7 @@ interface TemplateProps {
 function CvSectionTitle({ title, color }: { title: string; color: string }) {
   return (
     <h2
-      className="font-heading mb-2.5 border-b pb-1 text-[11px] font-bold tracking-wider uppercase"
+      className="font-heading mb-2.5 break-after-avoid border-b pb-1 text-[11px] font-bold tracking-wider uppercase"
       style={{ color, borderColor: 'rgba(24, 24, 27, 0.14)' }}
     >
       {title}
@@ -511,7 +525,7 @@ function ClassicCv(props: TemplateProps) {
         label="Thông tin đầu CV"
         onEdit={() => onEdit('profile')}
       >
-        <header className="flex items-start justify-between gap-5 border-b border-zinc-200 pb-5">
+        <header className="flex flex-col-reverse items-start justify-between gap-4 border-b border-zinc-200 pb-5 sm:flex-row sm:gap-5">
           <div className="space-y-2">
             <h1 className="font-heading text-2xl font-bold tracking-tight text-zinc-950 sm:text-3xl">
               {profile.fullName}
@@ -725,17 +739,21 @@ function ModernSplitCv(props: TemplateProps) {
                     {profile.location}
                   </p>
                 )}
-                {profile.website && (
-                  <a
-                    href={normalizeExternalUrl(profile.website)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex items-center gap-1.5 break-all hover:underline"
-                  >
-                    <Globe className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
-                    {profile.website.replace(/^https?:\/\//, '')}
-                  </a>
-                )}
+                {(() => {
+                  const websiteHref = normalizeExternalUrl(profile.website);
+                  if (!websiteHref) return null;
+                  return (
+                    <a
+                      href={websiteHref}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center gap-1.5 break-all hover:underline"
+                    >
+                      <Globe className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                      {profile.website.replace(/^https?:\/\//i, '')}
+                    </a>
+                  );
+                })()}
               </div>
             </div>
           </div>

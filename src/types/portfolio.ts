@@ -241,6 +241,7 @@ export interface StudioAccessConfig {
 export interface PortfolioData {
   version: number;
   updatedAt: string;
+  ownerUid?: string;
   profile: ProfileInfo;
   skills: SkillGroup[];
   experiences: ExperienceItem[];

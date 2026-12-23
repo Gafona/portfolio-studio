@@ -33,7 +33,8 @@ export function Toast({ toast, onClose }: ToastProps) {
   return (
     <div className="no-print fixed right-4 bottom-4 z-50 max-w-md">
       <div
-        role="status"
+        role={toast.type === 'error' ? 'alert' : 'status'}
+        aria-live={toast.type === 'error' ? 'assertive' : 'polite'}
         className={`flex items-center gap-2.5 rounded-xl border px-4 py-3 text-sm shadow-lg backdrop-blur ${toneClass}`}
       >
         <Icon className="h-4 w-4 shrink-0" />

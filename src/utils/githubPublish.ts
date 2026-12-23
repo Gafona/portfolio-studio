@@ -17,7 +17,6 @@ const MIME_TO_EXT: Record<string, string> = {
   'image/jpg': 'jpg',
   'image/webp': 'webp',
   'image/gif': 'gif',
-  'image/svg+xml': 'svg',
 };
 
 export function detectDefaultGitHubTarget(): {
@@ -295,12 +294,12 @@ export async function uploadImageToGitHub(
   }
 
   const match = dataUrl.match(
-    /^data:(image\/(?:png|jpeg|jpg|webp|gif|svg\+xml));base64,([A-Za-z0-9+/=]+)$/,
+    /^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=]+)$/,
   );
   if (!match) {
     return {
       ok: false,
-      error: 'Định dạng ảnh không hỗ trợ (chỉ nhận PNG, JPG, WEBP, GIF, SVG).',
+      error: 'Định dạng ảnh không hỗ trợ (chỉ nhận PNG, JPG, WEBP, GIF).',
     };
   }
 

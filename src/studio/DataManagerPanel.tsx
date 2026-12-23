@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   CheckCircle2,
   Circle,
@@ -6,8 +6,11 @@ import {
   Download,
   ExternalLink,
   FilePlus2,
+  History,
   KeyRound,
+  Loader2,
   Lock,
+  RefreshCw,
   RotateCcw,
   Sparkles,
   Upload,
@@ -16,10 +19,19 @@ import type { PortfolioData, StudioSectionId } from '../types/portfolio';
 import {
   changeFirebaseStudioPassword,
   getFirebaseProjectId,
+  listCloudRevisions,
+  type CloudRevisionItem,
 } from '../utils/firebaseService';
 import { testGitHubConnection, type GitHubSyncConfig } from '../utils/githubPublish';
 import { getProfileCompleteness } from '../utils/normalize';
 import { hashStudioPassword, verifyStudioPassword } from '../utils/studioAuth';
+
+function formatViDate(value?: string): string {
+  if (!value) return 'Chưa rõ';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return 'Chưa rõ';
+  return parsed.toLocaleString('vi-VN');
+}
 
 interface DataManagerPanelProps {
   data: PortfolioData;
@@ -34,6 +46,7 @@ interface DataManagerPanelProps {
   onImportJson: (file: File) => Promise<{ ok: boolean; message: string }>;
   onLoadBlankProfile: () => void;
   onRestoreSampleData: () => void;
+  onRestoreRevision?: (snapshot: PortfolioData) => void;
   onLockStudio?: () => void;
   onJumpSection: (section: StudioSectionId) => void;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
@@ -52,6 +65,7 @@ export function DataManagerPanel({
   onImportJson,
   onLoadBlankProfile,
   onRestoreSampleData,
+  onRestoreRevision,
   onLockStudio,
   onJumpSection,
   onNotify,
@@ -71,6 +85,27 @@ export function DataManagerPanel({
   const [ghTesting, setGhTesting] = useState(false);
   const [ghError, setGhError] = useState('');
   const [showTokenGuide, setShowTokenGuide] = useState(false);
+
+  const [revisions, setRevisions] = useState<CloudRevisionItem[]>([]);
+  const [loadingRevisions, setLoadingRevisions] = useState(false);
+  const [revisionsLoaded, setRevisionsLoaded] = useState(false);
+
+  const refreshRevisions = useCallback(async () => {
+    if (!isFirebaseEnabled) return;
+    setLoadingRevisions(true);
+    try {
+      const items = await listCloudRevisions(data);
+      setRevisions(items);
+      setRevisionsLoaded(true);
+    } finally {
+      setLoadingRevisions(false);
+    }
+  }, [data, isFirebaseEnabled]);
+
+  useEffect(() => {
+    if (!isFirebaseEnabled || !onRestoreRevision || revisionsLoaded) return;
+    void refreshRevisions();
+  }, [isFirebaseEnabled, onRestoreRevision, refreshRevisions, revisionsLoaded]);
 
   useEffect(() => {
     setGhOwner(githubConfig.owner);
@@ -165,7 +200,9 @@ export function DataManagerPanel({
         'success',
         canSaveLocally
           ? 'Đã cập nhật mật khẩu Studio mới. Nhấn "Lưu" (Ctrl+S) để ghi cố định vào portfolio.json.'
-          : 'Đã cập nhật mật khẩu trong bản nháp. Dùng "Export JSON" để lưu vào src/data/portfolio.json trên GitHub.',
+          : canPublishToGitHub
+            ? 'Đã cập nhật mật khẩu Studio mới. Nhấn "Đăng lên Web" ở góc trên để áp dụng lên trang web.'
+            : 'Đã cập nhật mật khẩu trong bản nháp. Dùng "Export JSON" để lưu vào src/data/portfolio.json trên GitHub.',
       );
     } finally {
       setPwdUpdating(false);
@@ -396,7 +433,7 @@ export function DataManagerPanel({
                 </a>
               </li>
               <li>
-                2. Mục <strong>Repository access</strong> → chọn <strong>Only select repositories</strong> → chọn đúng repo <code>portfolio-studio</code>.
+                2. Mục <strong>Repository access</strong> → chọn <strong>Only select repositories</strong> → chọn đúng repo <code>{ghRepo.trim() || 'portfolio-studio'}</code>.
               </li>
               <li>
                 3. Mục <strong>Permissions → Repository permissions → Contents</strong> → đổi thành <strong>Read and write</strong>.
@@ -481,6 +518,70 @@ export function DataManagerPanel({
         </div>
       </div>
 
+      {/* Cloud Revisions History */}
+      {isFirebaseEnabled && onRestoreRevision && (
+        <div className="space-y-3 rounded-xl border border-zinc-200 bg-white p-4">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h3 className="flex items-center gap-1.5 font-heading text-sm font-bold text-zinc-900">
+                <History className="h-4 w-4 text-blue-600" />
+                Lịch sử 5 bản lưu gần đây (Cloud)
+              </h3>
+              <p className="text-xs text-zinc-500">
+                Hệ thống tự giữ lại 5 phiên bản gần nhất trước mỗi lần Lưu lên Web để bạn có thể
+                khôi phục nhanh khi cần.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={loadingRevisions}
+              onClick={() => void refreshRevisions()}
+              title="Làm mới lịch sử bản lưu"
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px] font-semibold text-zinc-700 transition hover:bg-zinc-100 disabled:opacity-60"
+            >
+              {loadingRevisions ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3 w-3" />
+              )}
+              Làm mới
+            </button>
+          </div>
+
+          {loadingRevisions && !revisionsLoaded ? (
+            <p className="text-xs text-zinc-500">Đang tải lịch sử bản lưu…</p>
+          ) : revisions.length === 0 ? (
+            <p className="rounded-lg border border-dashed border-zinc-200 bg-zinc-50/70 px-3 py-2.5 text-xs text-zinc-500">
+              Chưa có bản sao lưu Cloud nào. Sau lần bấm <strong>Lưu lên Web</strong> tiếp theo,
+              bản trước đó sẽ tự xuất hiện tại đây.
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {revisions.map((rev) => (
+                <li
+                  key={rev.id}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-zinc-100 bg-zinc-50/80 px-3 py-2"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold text-zinc-800">
+                      {rev.label || 'Bản sao lưu'}
+                    </p>
+                    <p className="text-[11px] text-zinc-500">{formatViDate(rev.createdAt)}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onRestoreRevision(rev.snapshot)}
+                    className="shrink-0 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 transition hover:bg-blue-100"
+                  >
+                    Khôi phục
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       {/* JSON Import / Export */}
       <div className="space-y-3 rounded-xl border border-zinc-200 bg-white p-4">
         <div>
@@ -489,6 +590,13 @@ export function DataManagerPanel({
           </h3>
           <p className="text-xs text-zinc-500">
             Xuất file <code>portfolio.json</code> để dự phòng hoặc nhập bản sao lưu từ máy khác.
+            {isFirebaseEnabled && (
+              <>
+                {' '}
+                Lưu ý: các ảnh dạng <code>fb-asset://</code> chỉ hiển thị đúng trong cùng project
+                Firebase gốc.
+              </>
+            )}
           </p>
         </div>
 
@@ -529,8 +637,14 @@ export function DataManagerPanel({
               Mật khẩu truy cập Studio
             </h3>
             <p className="text-xs text-zinc-500">
-              Bảo vệ lối vào Studio dưới chân trang bằng mật khẩu riêng của bạn (hỗ trợ lưu mã băm
-              SHA-256 vào <code>portfolio.json</code>).
+              {isFirebaseEnabled
+                ? 'Đổi mật khẩu đăng nhập tài khoản quản trị Studio trên Firebase Authentication (tối thiểu 6 ký tự).'
+                : (
+                    <>
+                      Bảo vệ lối vào Studio dưới chân trang bằng mật khẩu riêng của bạn (hỗ trợ lưu
+                      mã băm SHA-256 vào <code>portfolio.json</code>).
+                    </>
+                  )}
             </p>
           </div>
           {onLockStudio && (
@@ -691,7 +805,7 @@ export function DataManagerPanel({
 
         <p className="flex items-center gap-1 text-[11px] text-zinc-400">
           <RotateCcw className="h-3 w-3" />
-          Cập nhật lần cuối: {new Date(data.updatedAt).toLocaleString('vi-VN')}
+          Cập nhật lần cuối: {formatViDate(data.updatedAt)}
         </p>
       </div>
     </div>

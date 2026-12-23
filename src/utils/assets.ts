@@ -27,10 +27,14 @@ export function resolveAssetUrl(src?: string): string {
   if (
     trimmed.startsWith('http://') ||
     trimmed.startsWith('https://') ||
-    trimmed.startsWith('data:') ||
-    trimmed.startsWith('blob:')
+    trimmed.startsWith('blob:') ||
+    /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,/i.test(trimmed)
   ) {
     return trimmed;
+  }
+
+  if (trimmed.startsWith('data:')) {
+    return '';
   }
 
   const normalizedSrc = trimmed.replace(/^\/+/, '');
@@ -51,13 +55,16 @@ export function resolveAssetUrl(src?: string): string {
 export function normalizeExternalUrl(url?: string): string {
   const trimmed = url?.trim() ?? '';
   if (!trimmed) return '';
-  if (
-    trimmed.startsWith('http://') ||
-    trimmed.startsWith('https://') ||
-    trimmed.startsWith('mailto:') ||
-    trimmed.startsWith('tel:')
-  ) {
-    return trimmed;
+  if (/^(?:javascript|data|vbscript):/i.test(trimmed)) return '';
+  if (/#\/?studio(?:$|[/?])/i.test(trimmed)) return '';
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed.replace(/^https?:\/\//i, (m) => m.toLowerCase());
+  }
+  if (/^(?:mailto|tel):/i.test(trimmed)) {
+    return trimmed.replace(/^(?:mailto|tel):/i, (m) => m.toLowerCase());
+  }
+  if (/^[^\s/@]+@[^\s/@]+\.[^\s/@]+$/.test(trimmed)) {
+    return `mailto:${trimmed}`;
   }
   return `https://${trimmed.replace(/^\/+/, '')}`;
 }

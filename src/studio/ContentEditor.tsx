@@ -528,8 +528,14 @@ function ProfileEditor({
               type="text"
               value={profile.website}
               onChange={(e) => updateProfile('website', e.target.value)}
+              placeholder="https://example.com"
               className={inputClass}
             />
+            {profile.website.trim().includes('@') && !profile.website.trim().startsWith('mailto:') && (
+              <p className="text-[11px] font-medium text-amber-600">
+                Có vẻ bạn đang dán địa chỉ email vào ô Website — hãy chuyển sang ô Email phía trên nhé.
+              </p>
+            )}
           </div>
         </div>
 
@@ -1889,55 +1895,71 @@ function EducationSkillsEditor({
           </button>
         </div>
 
-        {data.education.map((edu) => (
+        {data.education.map((edu, eduIdx) => (
           <div
             key={edu.id}
             className="space-y-2.5 rounded-xl border border-zinc-200 bg-white p-3.5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap gap-2">
-                <TogglePill
-                  checked={edu.showInHome}
-                  label="Hiện ở Giới thiệu"
-                  onChange={(next) =>
-                    onChange((prev) => ({
-                      ...prev,
-                      education: prev.education.map((item) =>
-                        item.id === edu.id ? { ...item, showInHome: next } : item,
-                      ),
-                    }))
-                  }
-                />
-                <TogglePill
-                  checked={edu.showInCV}
-                  label="Hiện ở CV"
-                  onChange={(next) =>
-                    onChange((prev) => ({
-                      ...prev,
-                      education: prev.education.map((item) =>
-                        item.id === edu.id ? { ...item, showInCV: next } : item,
-                      ),
-                    }))
-                  }
-                />
-              </div>
-
-              <button
-                type="button"
-                onClick={() =>
+              <TogglePill
+                checked={edu.showInCV}
+                label="Hiện ở CV"
+                onChange={(next) =>
                   onChange((prev) => ({
                     ...prev,
-                    education: prev.education.filter((item) => item.id !== edu.id),
+                    education: prev.education.map((item) =>
+                      item.id === edu.id ? { ...item, showInCV: next } : item,
+                    ),
                   }))
                 }
-                className="rounded p-1.5 text-rose-500 hover:bg-rose-50"
-                aria-label="Xóa học vấn"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
+              />
+
+              <div className="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  disabled={eduIdx === 0}
+                  onClick={() =>
+                    onChange((prev) => ({
+                      ...prev,
+                      education: moveItem(prev.education, eduIdx, -1),
+                    }))
+                  }
+                  aria-label="Đưa học vấn lên"
+                  className="rounded p-1.5 text-zinc-500 hover:bg-zinc-100 disabled:opacity-30"
+                >
+                  <ArrowUp className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={eduIdx >= data.education.length - 1}
+                  onClick={() =>
+                    onChange((prev) => ({
+                      ...prev,
+                      education: moveItem(prev.education, eduIdx, 1),
+                    }))
+                  }
+                  aria-label="Đưa học vấn xuống"
+                  className="rounded p-1.5 text-zinc-500 hover:bg-zinc-100 disabled:opacity-30"
+                >
+                  <ArrowDown className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChange((prev) => ({
+                      ...prev,
+                      education: prev.education.filter((item) => item.id !== edu.id),
+                    }))
+                  }
+                  className="rounded p-1.5 text-rose-500 hover:bg-rose-50"
+                  aria-label="Xóa học vấn"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
             </div>
 
-            <div className="grid gap-2.5 sm:grid-cols-2">
+            <div className="grid gap-2.5 @sm:grid-cols-2">
               <input
                 type="text"
                 value={edu.school}
@@ -1966,19 +1988,19 @@ function EducationSkillsEditor({
                 placeholder="Bằng cấp / Chuyên ngành"
                 className={inputClass}
               />
-              <input
-                type="text"
+              <DatePickerField
+                mode="period"
                 value={edu.period}
-                onChange={(e) =>
+                onChange={(val) =>
                   onChange((prev) => ({
                     ...prev,
                     education: prev.education.map((item) =>
-                      item.id === edu.id ? { ...item, period: e.target.value } : item,
+                      item.id === edu.id ? { ...item, period: val } : item,
                     ),
                   }))
                 }
                 placeholder="2020 – 2024"
-                className={inputClass}
+                ariaLabel="Thời gian học tập"
               />
               <input
                 type="text"

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Award,
   Briefcase,
@@ -41,8 +41,12 @@ export function PortfolioDetailModal({
   onNext,
   positionLabel,
 }: PortfolioDetailModalProps) {
+  const titleId = useId();
+  const prevFocusRef = useRef<HTMLElement | null>(null);
+
   useEffect(() => {
     if (!target) return;
+    prevFocusRef.current = document.activeElement as HTMLElement | null;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
@@ -59,6 +63,7 @@ export function PortfolioDetailModal({
     return () => {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', handleKeyDown);
+      prevFocusRef.current?.focus?.();
     };
   }, [target, onClose, onPrev, onNext]);
 
@@ -70,11 +75,15 @@ export function PortfolioDetailModal({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
+      aria-labelledby={titleId}
     >
       <div
         className="surface-card radius-card relative flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden border border-token shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
+        <h2 id={titleId} className="sr-only">
+          {target.kind === 'experience' ? target.item.role : target.item.title}
+        </h2>
         {/* Top Modal Controls */}
         <div className="flex items-center justify-between border-b border-token px-5 py-3">
           <div className="flex items-center gap-2">
@@ -115,7 +124,7 @@ export function PortfolioDetailModal({
           </button>
         </div>
 
-        <div className="overflow-y-auto">
+        <div className="overflow-y-auto overscroll-contain">
           {target.kind === 'project' && (
             <ProjectModalBody key={target.item.id} item={target.item} />
           )}
@@ -149,6 +158,7 @@ function ProjectModalBody({ item }: { item: ProjectItem }) {
           <img
             src={currentImage}
             alt={item.title}
+            decoding="async"
             className="h-full w-full object-cover"
           />
         ) : (
@@ -185,7 +195,7 @@ function ProjectModalBody({ item }: { item: ProjectItem }) {
       <div className="space-y-5 p-6 sm:p-7">
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2 text-xs ink-muted">
-            <span className="rounded-full border border-accent bg-accent-soft px-2.5 py-0.5 font-medium text-accent">
+            <span className="rounded-full border border-accent bg-accent-soft px-2.5 py-0.5 font-medium text-accent-safe">
               {item.category || 'Dự án'}
             </span>
             {item.period && (
@@ -228,7 +238,7 @@ function ProjectModalBody({ item }: { item: ProjectItem }) {
             )}
             {item.caseStudy.impact && (
               <div>
-                <h4 className="text-xs font-semibold tracking-wider text-accent uppercase">
+                <h4 className="text-xs font-semibold tracking-wider text-accent-safe uppercase">
                   Kết quả đạt được
                 </h4>
                 <p className="mt-1 text-sm leading-relaxed font-medium ink-primary">
@@ -317,7 +327,7 @@ function AchievementModalBody({ item }: { item: AchievementItem }) {
 
       <div className="space-y-4 p-6 sm:p-7">
         <div className="flex flex-wrap items-center gap-2 text-xs ink-muted">
-          <span className="inline-flex items-center gap-1 rounded-full border border-accent bg-accent-soft px-2.5 py-0.5 font-medium text-accent">
+          <span className="inline-flex items-center gap-1 rounded-full border border-accent bg-accent-soft px-2.5 py-0.5 font-medium text-accent-safe">
             <Award className="h-3 w-3" />
             {ACHIEVEMENT_LABEL[item.category]}
           </span>
@@ -365,7 +375,7 @@ function ExperienceModalBody({ item }: { item: ExperienceItem }) {
   return (
     <div className="space-y-5 p-6 sm:p-7">
       <div className="flex flex-wrap items-center gap-2 text-xs ink-muted">
-        <span className="inline-flex items-center gap-1 rounded-full border border-accent bg-accent-soft px-2.5 py-0.5 font-medium text-accent">
+        <span className="inline-flex items-center gap-1 rounded-full border border-accent bg-accent-soft px-2.5 py-0.5 font-medium text-accent-safe">
           <Briefcase className="h-3 w-3" />
           {item.type || 'Kinh nghiệm'}
         </span>
@@ -390,7 +400,7 @@ function ExperienceModalBody({ item }: { item: ExperienceItem }) {
       {nonEmptyBullets.length > 0 && (
         <div className="surface-subtle radius-card border border-token p-4">
           <h4 className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold tracking-wider uppercase ink-muted">
-            <Sparkles className="h-3.5 w-3.5 text-accent" />
+            <Sparkles className="h-3.5 w-3.5 text-accent-safe" />
             Điểm nổi bật &amp; Đóng góp
           </h4>
           <ul className="space-y-2 text-sm ink-secondary">
